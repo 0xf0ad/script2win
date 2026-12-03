@@ -53,3 +53,11 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# script2win: downloaded sources and build output
+/.deps/
+/build/
+firmware/**/build/
+firmware/**/sdkconfig
+firmware/**/sdkconfig.old
+__pycache__/

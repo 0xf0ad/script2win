@@ -1,0 +1,287 @@
+diff --git a/accel/tcg/icount-common.c b/accel/tcg/icount-common.c
+index 30bf850..b39721c 100644
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -288,6 +288,56 @@ static void icount_timer_cb(void *opaque)
+     icount_warp_rt();
+ }
+ 
++static bool strict_mode;
++
++void icount_set_strict(void)
++{
++    strict_mode = true;
++}
++
++bool icount_strict(void)
++{
++    return strict_mode;
++}
++
++bool icount_may_run_virtual_timers(void)
++{
++    return !strict_mode || qemu_in_vcpu_thread();
++}
++
++bool icount_strict_skip_idle(void)
++{
++    CPUState *cpu;
++    int64_t deadline;
++
++    assert(strict_mode && qemu_in_vcpu_thread());
++
++    if (!runstate_is_running() || !all_cpu_threads_idle()) {
++        return false;
++    }
++    CPU_FOREACH(cpu) {
++        /* "stopped" while running means a reset is in progress, not WFI. */
++        if (cpu->stopped) {
++            return false;
++        }
++    }
++
++    deadline = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
++                                          ~QEMU_TIMER_ATTR_EXTERNAL);
++    if (deadline < 0) {
++        return false;
++    }
++    if (deadline > 0) {
++        seqlock_write_lock(&timers_state.vm_clock_seqlock,
++                           &timers_state.vm_clock_lock);
++        qatomic_set_i64(&timers_state.qemu_icount_bias,
++                        timers_state.qemu_icount_bias + deadline);
++        seqlock_write_unlock(&timers_state.vm_clock_seqlock,
++                             &timers_state.vm_clock_lock);
++    }
++    return true;
++}
++
+ void icount_start_warp_timer(void)
+ {
+     int64_t clock;
+@@ -303,6 +353,10 @@ void icount_start_warp_timer(void)
+         return;
+     }
+ 
++    if (strict_mode) {
++        return; /* only icount_strict_skip_idle() moves idle time */
++    }
++
+     if (replay_mode != REPLAY_MODE_PLAY) {
+         if (!all_cpu_threads_idle()) {
+             return;
+diff --git a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
+index 8ebadf8..7a05074 100644
+--- a/accel/tcg/tcg-accel-ops-rr.c
++++ b/accel/tcg/tcg-accel-ops-rr.c
+@@ -290,7 +290,12 @@ static void *rr_cpu_thread_fn(void *arg)
+             qatomic_set_mb(&cpu->exit_request, 0);
+         }
+ 
+-        if (icount_enabled() && all_cpu_threads_idle()) {
++        if (icount_enabled() && icount_strict()) {
++            /* Sleeping CPU: skip to, and run, the next timers right here. */
++            while (icount_strict_skip_idle()) {
++                icount_handle_deadline();
++            }
++        } else if (icount_enabled() && all_cpu_threads_idle()) {
+             /*
+              * When all cpus are sleeping (e.g in WFI), to avoid a deadlock
+              * in the main_loop, wake it up in order to start the warp timer.
+diff --git a/hw/misc/esp32c3_cache.c b/hw/misc/esp32c3_cache.c
+index 1879b5c..ca6bff2 100644
+--- a/hw/misc/esp32c3_cache.c
++++ b/hw/misc/esp32c3_cache.c
+@@ -80,6 +80,8 @@ static inline void esp32c3_write_mmu_value(ESP32C3CacheState *s, hwaddr reg_addr
+             }
+         } else {
+             if (s->flash_blk != NULL) {
++                /* Flash writes are asynchronous; wait so reads never race them. */
++                blk_drain(s->flash_blk);
+                 blk_pread(s->flash_blk, physical_address, ESP32C3_PAGE_SIZE, cache_data, 0);
+             }
+             if (xts_aes_class->is_flash_enc_enabled(s->xts_aes)) {
+diff --git a/hw/misc/meson.build b/hw/misc/meson.build
+index 4c2b5b3..89da23f 100644
+--- a/hw/misc/meson.build
++++ b/hw/misc/meson.build
+@@ -149,6 +149,7 @@ system_ss.add(when: 'CONFIG_XTENSA_ESP32', if_true: files(
+ ))
+ 
+ system_ss.add(when: 'CONFIG_RISCV_ESP32C3', if_true: files(
++  'esp_arena.c',
+   'esp32c3_cache.c',
+   'esp_sha.c',
+   'esp32c3_sha.c',
+diff --git a/hw/riscv/esp32c3.c b/hw/riscv/esp32c3.c
+index ed698fb..41af348 100644
+--- a/hw/riscv/esp32c3.c
++++ b/hw/riscv/esp32c3.c
+@@ -50,6 +50,9 @@
+ #include "hw/dma/esp32c3_gdma.h"
+ #include "hw/display/esp_rgb.h"
+ #include "hw/net/can/esp32c3_twai.h"
++#include "hw/misc/esp_arena.h"
++#include "qapi/visitor.h"
++#include "qemu/guest-random.h"
+ 
+ #define ESP32C3_IO_WARNING          0
+ 
+@@ -90,6 +93,9 @@ struct Esp32C3MachineState {
+     ESP32C3UsbJtagState jtag;
+     ESPRgbState rgb;
+     Esp32C3TWAIState twai;
++
++    /* Control socket of the lockstep runner, or -1 for normal operation */
++    int32_t arena_fd;
+ };
+ 
+ /* Fake register used by ESP-IDF application to determine whether the code is running on real hardware or on QEMU */
+@@ -151,13 +157,10 @@ static uint64_t esp32c3_io_read(void *opaque, hwaddr addr, unsigned int size)
+         /* Return "QEMU" as a 32-bit value */
+         return 0x51454d55;
+     } else if (addr + ESP32C3_IO_START_ADDR == DR_REG_SYSCON_BASE + A_SYSCON_RND_DATA_REG) {
+-        /* Return a random 32-bit value */
+-        static bool init = false;
+-        if (!init) {
+-            srand(time(NULL));
+-            init = true;
+-        }
+-        return rand();
++        /* Return a random 32-bit value, reproducible when -seed is given */
++        uint32_t value;
++        qemu_guest_getrandom_nofail(&value, sizeof(value));
++        return value;
+     } else if (addr + ESP32C3_IO_START_ADDR == DR_REG_ASSIST_DEBUG_BASE + A_ASSIST_DEBUG_CORE_0_DEBUG_MODE_REG) {
+         return 0;
+     } else {
+@@ -401,7 +404,9 @@ static void esp32c3_machine_init(MachineState *machine)
+ 
+         snprintf(name, sizeof(name), "serial%d", i);
+         object_property_add_alias(OBJECT(machine), name, OBJECT(&ms->uart[i]), "chardev");
+-        qdev_prop_set_chr(DEVICE(&ms->uart[i]), "chardev", serial_hd(i));
++        qdev_prop_set_chr(DEVICE(&ms->uart[i]), "chardev",
++                          ms->arena_fd >= 0 ? esp_arena_uart_chardev(i)
++                                            : serial_hd(i));
+     }
+ 
+     object_initialize_child(OBJECT(machine), "intmatrix", &ms->intmatrix, TYPE_ESP32C3_INTMATRIX);
+@@ -446,7 +451,10 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* Initialize OpenCores Ethernet controller now sicne it requires the interrupt matrix */
+-    esp32c3_init_openeth(ms);
++    if (ms->arena_fd < 0) {
++        /* Lockstep matches never get a network device. */
++        esp32c3_init_openeth(ms);
++    }
+ 
+     /* USB Serial JTAG realization */
+     {
+@@ -656,6 +664,29 @@ static void esp32c3_machine_init(MachineState *machine)
+     memory_region_add_subregion_overlap(sys_mem, DR_REG_TWAI_BASE, twai_mr, 0);
+     sysbus_connect_irq(SYS_BUS_DEVICE(&ms->twai), 0,
+                        qdev_get_gpio_in(DEVICE(&ms->intmatrix), ETS_TWAI_INTR_SOURCE));
++
++    if (ms->arena_fd >= 0) {
++        esp_arena_start(ms->arena_fd);
++    }
++}
++
++static void esp32c3_get_arena_fd(Object *obj, Visitor *v, const char *name,
++                                 void *opaque, Error **errp)
++{
++    int32_t value = ESP32C3_MACHINE(obj)->arena_fd;
++
++    visit_type_int32(v, name, &value, errp);
++}
++
++static void esp32c3_set_arena_fd(Object *obj, Visitor *v, const char *name,
++                                 void *opaque, Error **errp)
++{
++    visit_type_int32(v, name, &ESP32C3_MACHINE(obj)->arena_fd, errp);
++}
++
++static void esp32c3_machine_instance_init(Object *obj)
++{
++    ESP32C3_MACHINE(obj)->arena_fd = -1;
+ }
+ 
+ 
+@@ -670,6 +701,11 @@ static void esp32c3_machine_class_init(ObjectClass *oc, void *data)
+     mc->default_cpus = 1;
+     // 0x4f600
+     mc->default_ram_size = 400 * 1024;
++
++    object_class_property_add(oc, "arena-fd", "int32", esp32c3_get_arena_fd,
++                              esp32c3_set_arena_fd, NULL, NULL);
++    object_class_property_set_description(oc, "arena-fd",
++        "inherited socket of a lockstep runner (script2win)");
+ }
+ 
+ /* Create a new type of machine ("child class") */
+@@ -679,6 +715,7 @@ static const TypeInfo esp32c3_info = {
+     .parent = TYPE_MACHINE,
+     /* Real size in bytes of our machine instance */
+     .instance_size = sizeof(Esp32C3MachineState),
++    .instance_init = esp32c3_machine_instance_init,
+     /* Override the init function to one we defined above */
+     .class_init = esp32c3_machine_class_init,
+ };
+diff --git a/include/sysemu/cpu-timers.h b/include/sysemu/cpu-timers.h
+index 7bfa960..61bd676 100644
+--- a/include/sysemu/cpu-timers.h
++++ b/include/sysemu/cpu-timers.h
+@@ -56,6 +56,24 @@ int64_t icount_get(void);
+  */
+ int64_t icount_to_ns(int64_t icount);
+ 
++/*
++ * Strict mode, used for lockstep emulation (see hw/misc/esp_arena.c).
++ *
++ * Normally the main loop may run virtual-clock timers and skip idle time while
++ * the vCPU thread has executed instructions it has not yet accounted, so what
++ * the guest sees depends on host scheduling. In strict mode both happen only in
++ * the vCPU thread, between execution slices.
++ */
++void icount_set_strict(void);
++bool icount_strict(void);
++/* False if the calling thread must leave virtual-clock timers alone. */
++bool icount_may_run_virtual_timers(void);
++/*
++ * vCPU thread only, BQL held: if every vCPU is idle, advance virtual time to
++ * the next timer. Returns true if the caller should now run due timers.
++ */
++bool icount_strict_skip_idle(void);
++
+ /**
+  * icount_configure: configure the icount options, including "shift"
+  * @opts: Options to parse
+diff --git a/stubs/icount.c b/stubs/icount.c
+index 9f9a59f..1f4d187 100644
+--- a/stubs/icount.c
++++ b/stubs/icount.c
+@@ -30,3 +30,8 @@ void icount_notify_exit(void)
+ {
+     abort();
+ }
++
++bool icount_may_run_virtual_timers(void)
++{
++    return true;
++}
+diff --git a/util/qemu-timer.c b/util/qemu-timer.c
+index ffe9a3c..cb4c1ae 100644
+--- a/util/qemu-timer.c
++++ b/util/qemu-timer.c
+@@ -504,6 +504,10 @@ bool timerlist_run_timers(QEMUTimerList *timer_list)
+     if (!timer_list->clock->enabled) {
+         goto out;
+     }
++    if (timer_list->clock->type == QEMU_CLOCK_VIRTUAL && icount_enabled() &&
++        !icount_may_run_virtual_timers()) {
++        goto out;
++    }
+ 
+     switch (timer_list->clock->type) {
+     case QEMU_CLOCK_REALTIME:

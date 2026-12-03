@@ -1,0 +1,16 @@
+diff --git a/target/riscv/insn_trans/trans_privileged.c.inc b/target/riscv/insn_trans/trans_privileged.c.inc
+index ecd3b8b..829f152 100644
+--- a/target/riscv/insn_trans/trans_privileged.c.inc
++++ b/target/riscv/insn_trans/trans_privileged.c.inc
+@@ -112,6 +112,11 @@ static bool trans_wfi(DisasContext *ctx, arg_wfi *a)
+     decode_save_opc(ctx, 0);
+     gen_update_pc(ctx, ctx->cur_insn_len);
+     gen_helper_wfi(tcg_env);
++    /*
++     * The helper never returns. End the block here, or icount charges for the
++     * instructions after WFI that were translated into it but never ran.
++     */
++    ctx->base.is_jmp = DISAS_NORETURN;
+     return true;
+ #else
+     return false;
