@@ -2,7 +2,8 @@
 # The only part of the code base that depends on both.
 add_library(s2w_match
     src/link.cpp
-    src/match.cpp)
+    src/match.cpp
+    src/config.cpp)
 target_include_directories(s2w_match PUBLIC include)
 target_link_libraries(s2w_match PUBLIC s2w_sim s2w_emulator PRIVATE s2w_style)
 target_compile_options(s2w_match PRIVATE -Wpedantic)

@@ -17,7 +17,7 @@
 
 /* ---- helpers ----------------------------------------------------------- */
 
-/* Defaults without noise, and one round per cell and per turn. */
+/* Defaults without noise or a battery, and one round per cell and per turn. */
 static S2wWorldConfig quiet_config(int robots) {
     S2wWorldConfig c;
 
@@ -27,6 +27,7 @@ static S2wWorldConfig quiet_config(int robots) {
     c.radar_noise_mm = 0;
     c.move_rounds = 1;
     c.turn_rounds = 1;
+    c.energy.battery = 0; /* only the energy tests run out */
     return c;
 }
 
@@ -683,6 +684,7 @@ static S2wWorldConfig agent_config(uint64_t seed, int width, int height, int loo
     S2wWorldConfig c;
 
     s2w_world_config_init(&c); /* default timing and noise */
+    c.energy.battery = 0;      /* some of these runs are long */
     c.robot_count = 1;
     c.maze.seed = seed;
     c.maze.width = width;
@@ -763,13 +765,170 @@ TEST(a_whole_run_is_reproducible)
     CHECK_EQ(a.round, b.round);
 }
 
+/* ---- energy ------------------------------------------------------------ */
+
+/* A one-row world with a battery and the given prices; the robot faces east at x = 0. */
+static void energy_world(S2wWorld *w, int robots, int64_t battery, int64_t per_move,
+                         int64_t per_turn, int64_t per_reading, int64_t per_instruction) {
+    S2wWorldConfig c = quiet_config(robots);
+
+    c.energy.battery = battery;
+    c.energy.per_move = per_move;
+    c.energy.per_turn = per_turn;
+    c.energy.per_reading = per_reading;
+    c.energy.per_instruction = per_instruction;
+    blank_world(w, &c, 5, 3); /* the station is at 2,1, off row 0 */
+    open_row(w, 0, 0, 4);
+    put(w, 0, 0, 0, S2W_EAST);
+}
+
+/* Everything drawn plus what is left is the full charge. */
+static void check_books_balance(const S2wWorld *w, int robot) {
+    const S2wEnergy *e = &w->robot[robot].energy;
+
+    CHECK_EQ(e->battery + e->cpu + e->motor + e->sensors, w->config.energy.battery);
+}
+
+TEST(moves_turns_readings_and_instructions_are_charged)
+{
+    S2wWorld w;
+    S2wObservation o;
+    const S2wEnergy *e = &w.robot[0].energy;
+
+    energy_world(&w, 1, 1000000, 100, 30, 7, 2);
+    CHECK_EQ(e->battery, 1000000);
+
+    /* A move is charged in the round it starts; refused and ignored actions cost nothing. */
+    CHECK_EQ(act1(&w, S2W_FORWARD), S2W_RESULT_OK);
+    CHECK_EQ(e->motor, 100);
+    CHECK_EQ(act1(&w, S2W_BACKWARD), S2W_RESULT_OK); /* from x = 1 */
+    CHECK_EQ(act1(&w, S2W_TURN_LEFT), S2W_RESULT_OK);
+    CHECK_EQ(e->motor, 230);
+    CHECK_EQ(act1(&w, S2W_BACKWARD), S2W_RESULT_BUMPED); /* facing north: the wall behind */
+    CHECK_EQ(act1(&w, S2W_STOP), S2W_RESULT_NONE);
+    CHECK_EQ(e->motor, 230);
+    CHECK_EQ(w.robot[0].moves, 2);
+    CHECK_EQ(w.robot[0].turns, 1);
+
+    sense(&w, 0);
+    s2w_world_observe(&w, 0, &o);
+    CHECK_EQ(e->sensors, 14);
+    s2w_world_spend_cpu(&w, 0, 1000);
+    CHECK_EQ(e->cpu, 2000);
+    CHECK_EQ(e->battery, 1000000 - 230 - 14 - 2000);
+    CHECK_EQ(o.battery, 1000000 - 230 - 14); /* as of the observation */
+    CHECK_EQ(e->empty_round, -1);
+    check_books_balance(&w, 0);
+}
+
+TEST(an_empty_battery_stops_the_robot_after_its_last_motion)
+{
+    S2wWorld w;
+    S2wSensors s;
+    const S2wRobot *r = &w.robot[0];
+
+    energy_world(&w, 1, 250, 100, 0, 0, 0);
+    w.config.move_rounds = 2;
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(act1(&w, S2W_FORWARD), S2W_RESULT_OK);
+        act1(&w, S2W_STOP);
+    }
+    CHECK_EQ(r->energy.battery, 50);
+
+    /* The third move costs more than is left: it starts, and empties the battery. */
+    CHECK_EQ(act1(&w, S2W_FORWARD), S2W_RESULT_OK);
+    CHECK_EQ(r->energy.battery, 0);
+    CHECK_EQ(r->energy.motor, 250);
+    CHECK_EQ(r->energy.empty_round, 5);
+    CHECK(!s2w_world_has_power(&w, 0));
+    CHECK(s2w_world_racing(&w, 0)); /* still moving: it might yet arrive */
+    act1(&w, S2W_STOP);
+    CHECK_EQ(r->pose.x, 3);
+    CHECK(!s2w_world_racing(&w, 0));
+    CHECK(s2w_world_over(&w));
+
+    /* From now on: no actions and no readings. */
+    CHECK_EQ(act1(&w, S2W_FORWARD), S2W_RESULT_NO_ENERGY);
+    CHECK_EQ(act1(&w, S2W_TURN_LEFT), S2W_RESULT_NO_ENERGY);
+    CHECK_EQ(r->pose.x, 3);
+    CHECK_EQ(r->last_result, S2W_RESULT_NO_ENERGY);
+    s = sense(&w, 0);
+    CHECK(s.front_mm == S2W_NO_READING && s.left_mm == S2W_NO_READING &&
+          s.radar_mm == S2W_NO_READING);
+    check_books_balance(&w, 0);
+}
+
+TEST(a_robot_without_power_still_blocks_the_way)
+{
+    S2wWorld w;
+    S2wResult res[2];
+
+    energy_world(&w, 2, 100, 10, 0, 0, 1);
+    put(&w, 1, 3, 0, S2W_WEST);
+    s2w_world_spend_cpu(&w, 1, 1000); /* thinks itself flat */
+    CHECK_EQ(w.robot[1].energy.cpu, 100);
+    CHECK(!s2w_world_has_power(&w, 1));
+    CHECK_EQ(w.robot[1].energy.empty_round, 1);
+
+    act2(&w, S2W_FORWARD, S2W_FORWARD, res);
+    CHECK_EQ(res[0], S2W_RESULT_OK);
+    CHECK_EQ(res[1], S2W_RESULT_NO_ENERGY);
+    act2(&w, S2W_FORWARD, S2W_STOP, res);
+    CHECK_EQ(w.robot[0].pose.x, 2);
+    act2(&w, S2W_FORWARD, S2W_STOP, res);
+    CHECK_EQ(res[0], S2W_RESULT_BLOCKED);
+    CHECK_EQ(sense(&w, 0).front_mm, 100);
+    CHECK(!s2w_world_over(&w)); /* robot 0 can still arrive */
+}
+
+TEST(without_a_battery_use_is_counted_but_never_runs_out)
+{
+    S2wWorld w;
+    const S2wEnergy *e = &w.robot[0].energy;
+
+    energy_world(&w, 1, 0, 100, 0, 0, 3);
+    CHECK_EQ(e->battery, -1);
+    s2w_world_spend_cpu(&w, 0, 10);
+    CHECK_EQ(e->cpu, 30);
+    s2w_world_spend_cpu(&w, 0, UINT64_MAX);
+    s2w_world_spend_cpu(&w, 0, UINT64_MAX);
+    CHECK_EQ(e->cpu, INT64_MAX); /* capped, not wrapped */
+    CHECK(s2w_world_has_power(&w, 0));
+    CHECK_EQ(act1(&w, S2W_FORWARD), S2W_RESULT_OK);
+    CHECK_EQ(e->motor, 100);
+    CHECK_EQ(e->empty_round, -1);
+}
+
+/* A native explorer with a small battery runs out, and the run ends there. */
+TEST(a_run_ends_when_every_robot_is_out_of_energy)
+{
+    S2wWorldConfig c = agent_config(1, 9, 9, 10);
+    S2wExplorer e;
+    S2wController ctl = s2w_explorer_act;
+    void *state = &e;
+    S2wWorld w;
+
+    c.energy.battery = 1000000;
+    make_world(&w, &c);
+    s2w_explorer_init(&e, c.cell_mm, S2W_MAZE_MAX_SIDE, 8);
+    CHECK(!s2w_run(&w, &ctl, &state, 100000));
+    CHECK(s2w_world_over(&w));
+    CHECK(w.round < 1000);
+    CHECK_EQ(w.robot[0].finished_round, -1);
+    CHECK_EQ(w.robot[0].energy.battery, 0);
+    CHECK(w.robot[0].energy.empty_round > 0);
+    CHECK(w.robot[0].energy.motor > 0 && w.robot[0].energy.sensors > 0);
+    CHECK_EQ(w.robot[0].energy.cpu, 0); /* native agents are never charged for thinking */
+    check_books_balance(&w, 0);
+}
+
 /* ---- configuration and drawing ----------------------------------------- */
 
 TEST(bad_world_settings_are_refused)
 {
     char error[256];
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 9; i++) {
         S2wWorldConfig c;
         S2wWorld w;
 
@@ -780,6 +939,9 @@ TEST(bad_world_settings_are_refused)
         case 2: c.cell_mm = 5; break;
         case 3: c.move_rounds = 0; break;
         case 4: c.distance_noise_mm = -1; break;
+        case 5: c.energy.battery = -1; break;
+        case 6: c.energy.per_reading = -5; break;
+        case 7: c.energy.per_move = (int64_t)INT32_MAX + 1; break;
         default: c.maze.width = 2; break;
         }
         error[0] = '\0';
@@ -831,6 +993,11 @@ static const TestCase tests[] = {
     TEST_ENTRY(distance_sensors_see_the_other_robot_but_not_through_the_station),
     TEST_ENTRY(sensor_noise_is_bounded_and_reproducible),
     TEST_ENTRY(radar_measures_straight_line_distance),
+    TEST_ENTRY(moves_turns_readings_and_instructions_are_charged),
+    TEST_ENTRY(an_empty_battery_stops_the_robot_after_its_last_motion),
+    TEST_ENTRY(a_robot_without_power_still_blocks_the_way),
+    TEST_ENTRY(without_a_battery_use_is_counted_but_never_runs_out),
+    TEST_ENTRY(a_run_ends_when_every_robot_is_out_of_energy),
     TEST_ENTRY(wall_follower_solves_perfect_mazes),
     TEST_ENTRY(explorer_solves_mazes_with_and_without_loops),
     TEST_ENTRY(two_explorers_can_race_to_the_station),

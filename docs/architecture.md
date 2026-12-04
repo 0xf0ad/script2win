@@ -17,10 +17,13 @@ Three layers, each usable without the one above it:
   instruction slots and carries bytes in and out of its UART1. Knows nothing
   about mazes. Described below.
 * **World simulator** (`simulator/`, see [simulator.md](simulator.md)): the
-  maze, the robots and the rules. Knows nothing about QEMU.
+  maze, the robots, their batteries ([energy.md](energy.md)) and the rules.
+  Knows nothing about QEMU.
 * **Competition** (`competition/`): the only code that knows both. `S2wMatch`
   gives each robot its own emulator, translates between the UART1 text protocol
-  and the world, and plays the rounds. `s2w-match` is its command line.
+  and the world, charges each robot for the instructions it executed, and
+  plays the rounds. It also reads the settings file
+  ([configuration.md](configuration.md)). `s2w-match` is its command line.
 
 Firmware sees only the SDK, `robot.h`; [firmware-sdk.md](firmware-sdk.md) is
 the participant's guide and defines the protocol.
@@ -28,23 +31,45 @@ the participant's guide and defines the protocol.
 ## A match
 
 1. **Setup.** Build the world from the seed; power on one emulator per robot.
+   Each robot's chip gets its own hardware RNG seed, derived from the match
+   seed and its slot (`s2w_match_guest_seed`).
 2. **Boot.** Every emulator runs `boot_ticks` (4,000,000) with no input.
-   ESP-IDF starts, and the SDK sends `HELLO`. The world does not move.
-3. **Rounds.** For each robot that has not yet arrived, in robot order:
+   ESP-IDF starts, and the SDK sends `HELLO`. The world does not move. The
+   instructions executed are charged to each robot's battery.
+3. **Rounds.** For each robot that is still racing and has power:
    * send its lines for this round: an `I` line after a `HELLO`, then the `R`
-     line (status, and readings if it sent `SENSE` last round);
+     line (status and battery, and readings if it sent `SENSE` last round;
+     the readings are charged now);
    * run exactly `round_ticks` (100,000);
-   * read the requests it wrote.
+   * charge the instructions it executed, and read the requests it wrote.
 
-   Then one `s2w_world_step()` applies every robot's movement together.
-   Readings asked for in this round are taken after the step, when the next
-   round's lines are formatted.
-4. **End.** The match ends when every robot has reached the station or after
-   `max_rounds`.
+   Then one `s2w_world_step()` applies every robot's movement together and
+   charges the moves and turns it starts. Readings asked for in this round
+   are taken after the step, when the next round's lines are formatted.
+4. **End.** The match ends when no robot can still arrive (each has reached
+   the station or has no power and stands still), or after `max_rounds`.
 
-Robots run one after another on the host. Each emulator is deterministic on
-its own and the world only sees their requests, so the order cannot change the
-result; it only costs host time.
+### Scheduling
+
+All robots of a round run at the same time: the host starts every emulator
+(`s2w_emu_start`), then waits for each report (`s2w_emu_finish`). Each QEMU is
+its own process, so on a multi-core host the robots' rounds overlap instead
+of adding up.
+
+This cannot change results, because nothing passes between the robots during
+a round. Each one's input is fixed before any of them runs: the world does not
+change until the step, and each robot's sensor noise comes from its own
+stream. Each emulator is deterministic given its inputs, and the world sees
+only the requests. Every robot gets the same budget, battery and prices, and
+its slot number matters only in the contested-cell rule
+([simulator.md](simulator.md)).
+
+The tests check this rather than assume it. A two-robot match is played with
+the robots run one after another (`sequential`), then twice at once: every
+round's report from both robots, and the final world, must be identical. A
+robot's match against an opponent that burns its whole budget must be
+identical, round by round, to its match against one that hardly runs, when
+both stand still in the same place. See [determinism.md](determinism.md).
 
 An emulator failure (QEMU died or hung) ends the match with
 `S2W_MATCH_FAILED`: the match is void, never scored.
@@ -79,8 +104,8 @@ virtual time.
 * A busy CPU executes exactly N instructions.
 * An idle CPU (`wfi`) lets slots pass without executing anything. Unused slots
   are lost; nothing carries over.
-* Each report gives both `ticks` and `instructions` executed, so energy can later
-  be charged for real work only.
+* Each report gives both `ticks` and `instructions` executed, so energy is
+  charged for real work only ([energy.md](energy.md)).
 
 Tasks, interrupt handlers and the FreeRTOS tick all run on the one emulated core
 and therefore draw from the same N slots. Creating more tasks buys no extra work.

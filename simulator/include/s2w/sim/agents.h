@@ -70,9 +70,11 @@ void s2w_explorer_init(S2wExplorer *agent, int cell_mm, int max_side, int patien
 S2wAction s2w_explorer_act(void *agent, const S2wObservation *observation);
 
 /*
- * Runs controllers[i] for robot i until every robot has reached the station
- * or `max_rounds` rounds have passed. Returns true if all arrived; each
- * robot's arrival round is in world->robot[i].finished_round.
+ * Runs controllers[i] for robot i until no robot is racing (every one has
+ * reached the station or run out of energy) or `max_rounds` rounds have
+ * passed. A robot is not observed, so not charged for readings, once it has
+ * arrived or has no power. Returns true if all arrived; each robot's arrival
+ * round is in world->robot[i].finished_round.
  */
 bool s2w_run(S2wWorld *world, const S2wController *controllers, void *const *states,
              uint32_t max_rounds);

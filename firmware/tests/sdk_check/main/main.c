@@ -3,9 +3,12 @@
  * runs a fixed script and prints what the SDK reported on the console, so the
  * test can compare it with what the host sent and did:
  *
+ *   CHECK RANDOM <n>                    esp_random() at boot, before robot_init()
  *   CHECK BOOT <n>                      boots since power on
  *   CHECK INFO <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
+ *              <battery> <per_instruction> <per_move> <per_turn> <per_reading>
  *   CHECK SEEN <round> <front> <right> <back> <left> <radar>
+ *   CHECK STATUS <round> <battery> <last_instructions>   after every SEEN
  *   CHECK MOVE <round> <result>         verdict on the latest robot_move()
  *   CHECK ABILITY <round> <result>
  *
@@ -16,6 +19,7 @@
 #include <stdio.h>
 
 #include "esp_attr.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "robot.h"
 
@@ -31,6 +35,8 @@ static RobotStatus seen(void)
 
     printf("CHECK SEEN %" PRIu32 " %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 "\n",
            st.round, s.front_mm, s.right_mm, s.back_mm, s.left_mm, s.radar_mm);
+    printf("CHECK STATUS %" PRIu32 " %" PRId32 " %" PRIu32 "\n", st.round, st.battery,
+           st.last_instructions);
     return st;
 }
 
@@ -65,13 +71,17 @@ void app_main(void)
         s_boots = 0;
     }
     s_boots++;
+    printf("CHECK RANDOM %" PRIu32 "\n", esp_random());
 
     robot_init();
     MatchInfo info = robot_get_info();
     printf("CHECK BOOT %" PRIu32 "\n", s_boots);
-    printf("CHECK INFO %d %d %d %d %d %d %" PRIu32 "\n", info.cell_mm, info.maze_width,
-           info.maze_height, info.move_rounds, info.turn_rounds, info.sensor_range_mm,
-           info.ticks_per_round);
+    printf("CHECK INFO %d %d %d %d %d %d %" PRIu32 " %" PRId32 " %" PRId32 " %" PRId32
+           " %" PRId32 " %" PRId32 "\n",
+           info.cell_mm, info.maze_width, info.maze_height, info.move_rounds, info.turn_rounds,
+           info.sensor_range_mm, info.ticks_per_round, info.battery_capacity,
+           info.energy_per_instruction, info.energy_per_move, info.energy_per_turn,
+           info.energy_per_reading);
 
     if (s_boots == 1) {
         seen();

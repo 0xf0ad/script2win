@@ -33,6 +33,7 @@ scripts/build-firmware.sh path/to/your/project
 
 `--trace` prints every line sent to the robot and every request it made;
 `--console` prints its `printf` output. `--elf` twice races two robots.
+`--config` takes a settings file ([configuration.md](configuration.md)).
 
 ## The API
 
@@ -52,9 +53,9 @@ The header, `firmware/sdk/robot/include/robot.h`, documents every type.
 |---|---|
 | `Movement` | `MOVE_FORWARD`, `MOVE_BACKWARD`, `TURN_LEFT`, `TURN_RIGHT`, `STOP` |
 | `SensorData` | `front_mm`, `right_mm`, `back_mm`, `left_mm` (relative to the heading), `radar_mm` |
-| `RobotStatus` | `round`, `motion` (idle, moving, turning), `at_station`, `move_result`, `ability_result` |
+| `RobotStatus` | `round`, `motion` (idle, moving, turning), `at_station`, `move_result`, `ability_result`, `battery`, `last_instructions` |
 | `ActionResult` | `RESULT_NONE`, `OK`, `BUSY`, `BUMPED`, `BLOCKED`, `INVALID`, `PENDING`, `UNAVAILABLE` |
-| `MatchInfo` | `cell_mm`, `maze_width`, `maze_height`, `move_rounds`, `turn_rounds`, `sensor_range_mm`, `ticks_per_round` |
+| `MatchInfo` | `cell_mm`, `maze_width`, `maze_height`, `move_rounds`, `turn_rounds`, `sensor_range_mm`, `ticks_per_round`, `battery_capacity`, `energy_per_instruction`, `energy_per_move`, `energy_per_turn`, `energy_per_reading` |
 
 The robot is never told its position or heading. It knows the maze's size, and
 works out the rest from its own moves and readings.
@@ -83,8 +84,12 @@ Consequences:
 * A firmware that thinks for longer than one round misses rounds: its robot
   does nothing in them. When it reads again it gets the newest status.
 * While the firmware waits inside the SDK, the CPU sleeps. Sleeping uses up
-  ticks but executes no instructions. Unused ticks are lost at the end of the
-  round. Extra FreeRTOS tasks share the same budget, so they buy no extra time.
+  ticks but executes no instructions, and costs no energy. Unused ticks are
+  lost at the end of the round. Extra FreeRTOS tasks share the same budget, so
+  they buy no extra time.
+* `RobotStatus.last_instructions` says how many instructions the firmware
+  executed in the previous round. That number, against `ticks_per_round`,
+  shows how much of its budget it is using.
 
 `robot_init()` returns in round 1. Boot comes before that: 4,000,000 ticks for
 ESP-IDF to start, of which it uses about 2,000,000. Anything the firmware does
@@ -94,10 +99,10 @@ known until `robot_init()` returns.
 ### What the SDK costs
 
 A loop that reads the sensors every round uses about 11,000 instructions per
-round with nothing else to do. The wall follower used 17.9 million in 1,606
-rounds. Most of that is ESP-IDF's UART driver and FreeRTOS's tick, not the
-robot's logic. The explorer's mapping and route search add little on top: about
-11,500 per round in a 9 × 9 maze.
+round with nothing else to do, which at the default prices is also 11,000
+units of energy. Most of that is ESP-IDF's UART driver and FreeRTOS's tick,
+not the robot's logic. The explorer's mapping and route search add little on
+top: about 11,500 per round in a 9 × 9 maze.
 
 ### Reboots
 
@@ -106,6 +111,40 @@ going: the robot stands still for about 19 rounds while ESP-IDF boots again.
 Then `robot_init()` reconnects and returns at the start of the next round. RAM
 is lost; RTC memory (`RTC_NOINIT_ATTR`) and flash writes survive until the
 match ends.
+
+## Energy
+
+The robot runs on a battery ([energy.md](energy.md) has the full rules and
+how the prices were chosen). At the default prices, in units:
+
+| What | Costs | When |
+|---|---|---|
+| an instruction | 1 | every one the firmware executes, boot included |
+| a set of readings | 10,000 | when `robot_read_sensors()` gets them |
+| one cell of travel | 50,000 | when the move starts |
+| a quarter turn | 25,000 | when the turn starts |
+| sleeping, `robot_get_status()`, a refused move | 0 | |
+
+A full battery holds 100,000,000. `RobotStatus.battery` is what is left at the
+start of the round, after paying for any readings delivered with it;
+`MatchInfo` gives the capacity and the prices of the match being played. A
+`battery` of −1 means the match has no battery limit.
+
+When the battery is empty the robot shuts down: its firmware stops, a move
+already under way finishes, and the robot stays where it is for the rest of
+the match, in the other robot's way. Requests sent in the round the battery
+runs out are refused.
+
+At these prices the example robots arrive with about a third of the battery or more
+to spare, while a firmware that never sleeps runs out in round 981. Ways to
+spend less:
+
+* Sleep instead of spinning: wait in `robot_read_sensors()` or
+  `robot_wait_round()`.
+* Read the sensors only when the answer can change a decision. While a move
+  is under way (`motion` is not idle) the robot cannot act on them anyway.
+* Avoid moves and turns that do not lead anywhere new.
+* Keep the boot lean: everything before `robot_init()` is charged too.
 
 ## Sensors and movement
 
@@ -138,6 +177,11 @@ in [simulator.md](simulator.md).
   most other peripherals are not emulated; see [qemu-research.md](qemu-research.md).
 * Abilities (`robot_use_ability`) are part of the API, but the game does not
   have them yet: every one is refused with `RESULT_UNAVAILABLE`.
+* Each robot's hardware random number generator (`esp_random()`) has its own
+  seed, fixed by the match seed and the robot's slot. Identical firmware in
+  both slots therefore makes different random choices, which helps two copies
+  of one robot avoid mirroring each other. The same match always repeats
+  exactly.
 
 ## The examples
 
@@ -146,6 +190,7 @@ in [simulator.md](simulator.md).
 | `firmware/examples/wall_follower` | The smallest useful robot. Always arrives in a maze without loops; may circle forever in one with loops. |
 | `firmware/examples/explorer` | Maps the maze and heads for the nearest unexplored cell; arrives in any maze. It is the C version of the simulator's native explorer and makes the same moves. Its map fits mazes up to about 60 × 60 cells; at 80 × 80 it runs out of memory and says so. |
 | `firmware/tests/sdk_check` | Test firmware: exercises each SDK call and reboots itself. |
+| `firmware/tests/hog` | Test firmware: spins on three tasks forever, to run its battery down. |
 
 ## The protocol
 
@@ -171,17 +216,24 @@ Requests written during the boot phase are ignored, except `HELLO` and `SENSE`.
 From the host, at the start of a round:
 
 ```
-I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
-R <round> <motion> <at_station> <move_seq> <move_result> <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
+I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks> <battery> <per_instruction> <per_move> <per_turn> <per_reading>
+R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result> <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
 ```
 
-* The `I` line comes only in the round after a `HELLO`.
+* The `I` line comes only in the round after a `HELLO`. Its `<battery>` is the
+  capacity, 0 for no limit.
 * The `R` line comes every round, and is the last line.
 * The `R` line carries readings only in the round after a `SENSE`.
+* `battery` is the charge left at the start of the round, after paying for
+  those readings; −1 for no limit. `instructions` is how many the firmware
+  executed in the previous round, 0 in round 1.
 * `move_seq` and `move_result` are the last `MOVE` the host has judged since the
   `HELLO`, repeated every round until the next one: 0 0 if none.
 * The same goes for abilities.
 * Results use the `ActionResult` numbers. `RESULT_PENDING` (6) never appears
   on the wire.
 
-The protocol version is 1.
+The protocol version is 2; version 1 (Milestone 3) had no energy fields. The
+SDK ignores an `I` line of another version, and `s2w-match` warns about a robot
+whose `HELLO` gives another version: rebuild it against `firmware/sdk`. All
+numbers fit in 31 bits.

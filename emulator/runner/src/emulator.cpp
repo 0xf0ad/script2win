@@ -49,6 +49,7 @@ struct S2wEmu {
     pid_t pid;   /* the process started (bwrap or QEMU), or -1 */
     int control; /* socket to QEMU, or -1 */
     int errors;  /* read end of QEMU's stderr, or -1 */
+    bool started; /* a grant was sent and its report not yet read */
     char stderr_tail[STDERR_KEEP + 1]; /* last bytes QEMU wrote to stderr */
     size_t stderr_len;
     char error[ERROR_MAX];    /* message for s2w_emu_error() */
@@ -205,6 +206,7 @@ static void shutdown_qemu(S2wEmu *emu) {
     int64_t deadline;
     int status = 0;
 
+    emu->started = false;
     if (emu->pid < 0) {
         return;
     }
@@ -644,8 +646,7 @@ S2wEmu *s2w_emu_open(const S2wEmuConfig *config, char *error, size_t error_size)
     return emu;
 }
 
-int s2w_emu_run(S2wEmu *emu, uint64_t ticks, const char *input,
-                size_t input_len, S2wRound *round) {
+int s2w_emu_start(S2wEmu *emu, uint64_t ticks, const char *input, size_t input_len) {
     struct s2w_grant g;
 
     if (ticks == 0 || ticks > S2W_EMU_MAX_TICKS) {
@@ -654,6 +655,10 @@ int s2w_emu_run(S2wEmu *emu, uint64_t ticks, const char *input,
     }
     if (input_len > S2W_EMU_MAX_INPUT) {
         set_error(emu, "input larger than one run can carry");
+        return S2W_EMU_BAD_ARGUMENT;
+    }
+    if (emu->started) {
+        set_error(emu, "a run is already under way");
         return S2W_EMU_BAD_ARGUMENT;
     }
     if (emu->pid < 0) {
@@ -669,7 +674,24 @@ int s2w_emu_run(S2wEmu *emu, uint64_t ticks, const char *input,
         write_exact(emu, input, input_len) != S2W_EMU_OK) {
         return S2W_EMU_FAILED;
     }
+    emu->started = true;
+    return S2W_EMU_OK;
+}
+
+int s2w_emu_finish(S2wEmu *emu, S2wRound *round) {
+    if (!emu->started) {
+        set_error(emu, "no run is under way");
+        return S2W_EMU_BAD_ARGUMENT;
+    }
+    emu->started = false;
     return read_report(emu, round);
+}
+
+int s2w_emu_run(S2wEmu *emu, uint64_t ticks, const char *input,
+                size_t input_len, S2wRound *round) {
+    int rc = s2w_emu_start(emu, ticks, input, input_len);
+
+    return rc == S2W_EMU_OK ? s2w_emu_finish(emu, round) : rc;
 }
 
 /* Same flash file: flash writes survive, RAM and RTC memory do not. */

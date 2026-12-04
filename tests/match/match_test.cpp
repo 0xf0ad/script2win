@@ -1,7 +1,9 @@
 /*
- * Milestone 3 tests: the robot link protocol, and real ESP32-C3 firmware
- * (firmware/examples, firmware/tests) driving robots in the world through
- * the emulator. The firmware tests skip if QEMU or the firmware is not built.
+ * Match tests (Milestones 3 and 4): the robot link protocol, the settings
+ * file, and real ESP32-C3 firmware (firmware/examples, firmware/tests)
+ * driving robots in the world through the emulator: alone and in pairs, with
+ * energy, run at once or in turn. The firmware tests skip if QEMU or the
+ * firmware is not built.
  *
  * `match_tests NAME` runs one test; with no argument each runs in its own
  * child process.
@@ -15,6 +17,7 @@
 #include <vector>
 
 #include "s2w/emu/flash_image.h"
+#include "s2w/match/config.h"
 #include "s2w/match/match.h"
 #include "s2w/sim/agents.h"
 #include "test.h"
@@ -133,22 +136,43 @@ TEST(link_last_move_counts_and_hello_cancels_earlier_requests) {
 }
 
 TEST(link_formats_info_and_status_lines) {
-    S2wLinkInfo info = {200, 15, 9, 4, 2, 2000, 100000};
+    static const char info_line[] = "I 2 200 15 9 4 2 2000 100000 100000000 1 50000 40000 10000\n";
+    S2wLinkInfo info;
     S2wLinkStatus st;
-    char line[128];
+    char line[160];
 
-    CHECK_EQ(s2w_link_format_info(&info, line, sizeof line), strlen("I 1 200 15 9 4 2 2000 100000\n"));
-    CHECK(strcmp(line, "I 1 200 15 9 4 2 2000 100000\n") == 0);
+    memset(&info, 0, sizeof info);
+    info.cell_mm = 200;
+    info.width = 15;
+    info.height = 9;
+    info.move_rounds = 4;
+    info.turn_rounds = 2;
+    info.range_mm = 2000;
+    info.ticks_per_round = 100000;
+    info.energy.battery = 100000000;
+    info.energy.per_instruction = 1;
+    info.energy.per_move = 50000;
+    info.energy.per_turn = 40000;
+    info.energy.per_reading = 10000;
+    CHECK_EQ(s2w_link_format_info(&info, line, sizeof line), strlen(info_line));
+    CHECK_MSG(strcmp(line, info_line) == 0, "%s", line);
 
     memset(&st, 0, sizeof st);
     st.round = 12;
     st.motion = S2W_TURNING;
+    st.battery = 99012345;
+    st.instructions = 11004;
     st.move_seq = 65535;
     st.move_result = S2W_RESULT_BUMPED;
     st.ability_seq = 3;
     st.ability_result = S2W_LINK_UNAVAILABLE;
     s2w_link_format_status(&st, line, sizeof line);
-    CHECK_MSG(strcmp(line, "R 12 2 0 65535 3 3 7\n") == 0, "%s", line);
+    CHECK_MSG(strcmp(line, "R 12 2 0 99012345 11004 65535 3 3 7\n") == 0, "%s", line);
+
+    st.battery = -1; /* no battery */
+    s2w_link_format_status(&st, line, sizeof line);
+    CHECK_MSG(strcmp(line, "R 12 2 0 -1 11004 65535 3 3 7\n") == 0, "%s", line);
+    st.battery = 99012345;
 
     st.at_station = true;
     st.has_sensors = true;
@@ -158,22 +182,170 @@ TEST(link_formats_info_and_status_lines) {
     st.sensors.left_mm = 1999;
     st.sensors.radar_mm = 2828;
     s2w_link_format_status(&st, line, sizeof line);
-    CHECK_MSG(strcmp(line, "R 12 2 1 65535 3 3 7 100 -1 0 1999 2828\n") == 0, "%s", line);
+    CHECK_MSG(strcmp(line, "R 12 2 1 99012345 11004 65535 3 3 7 100 -1 0 1999 2828\n") == 0,
+              "%s", line);
 
     /* Too small a buffer gives 0, never a cut line. */
-    CHECK_EQ(s2w_link_format_status(&st, line, 20), 0);
+    CHECK_EQ(s2w_link_format_status(&st, line, 40), 0);
     CHECK_EQ(s2w_link_format_info(&info, line, 10), 0);
+}
+
+/* ---- the settings file, no emulator ------------------------------------ */
+
+/* The settings written as TOML, for comparing two configs. */
+static std::vector<char> settings_text(const S2wMatchConfig *c) {
+    std::vector<char> text;
+    char buffer[1024];
+    FILE *f = tmpfile();
+    size_t n;
+
+    CHECK(f != NULL);
+    s2w_match_config_write(c, f);
+    rewind(f);
+    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
+        text.insert(text.end(), buffer, buffer + n);
+    fclose(f);
+    text.push_back('\0');
+    return text;
+}
+
+static bool same_settings(const S2wMatchConfig *a, const S2wMatchConfig *b) {
+    return strcmp(settings_text(a).data(), settings_text(b).data()) == 0;
+}
+
+static int parse_text(S2wMatchConfig *c, const char *text, char *error, size_t size) {
+    return s2w_match_config_parse(c, text, strlen(text), "test.toml", error, size);
+}
+
+/* configs/default.toml sets every key, each to its built-in default. */
+TEST(default_settings_file_matches_the_built_in_defaults) {
+    static const char path[] = S2W_SOURCE_DIR "/configs/default.toml";
+    S2wMatchConfig defaults;
+    S2wMatchConfig loaded;
+    std::vector<char> written;
+    std::vector<char> file(1, '\n');
+    char error[512];
+    char buffer[4096];
+    FILE *f;
+    size_t n;
+
+    s2w_match_config_init(&defaults);
+    s2w_match_config_init(&loaded);
+    CHECK_MSG(s2w_match_config_load(&loaded, path, error, sizeof error) == 0, "%s", error);
+    CHECK(same_settings(&defaults, &loaded));
+
+    f = fopen(path, "r");
+    CHECK(f != NULL);
+    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
+        file.insert(file.end(), buffer, buffer + n);
+    fclose(f);
+    file.push_back('\0');
+    written = settings_text(&defaults);
+    for (const char *line = written.data(); *line != '\0'; line = strchr(line, '\n') + 1) {
+        char key[80];
+
+        if (sscanf(line, "%79[a-z_] = ", key) == 1 && strstr(line, " = ") != NULL) {
+            char wanted[96];
+
+            snprintf(wanted, sizeof wanted, "\n%s = ", key);
+            CHECK_MSG(strstr(file.data(), wanted) != NULL, "configs/default.toml lacks %s", key);
+        }
+    }
+}
+
+TEST(settings_file_overrides_only_what_it_sets) {
+    static const char text[] =
+        "# a comment\n"
+        "\n"
+        "[energy]\n"
+        "initial_battery = 5_000  # a comment after a value\n"
+        "  [maze]  \n"
+        "width = 9\r\n"
+        "height=+11\n"
+        "[simulation]\n"
+        "seed = 18446744073709551615\n";
+    S2wMatchConfig c;
+    S2wMatchConfig expected;
+    S2wMatchConfig again;
+    std::vector<char> written;
+    char error[512];
+
+    s2w_match_config_init(&c);
+    CHECK_MSG(parse_text(&c, text, error, sizeof error) == 0, "%s", error);
+    s2w_match_config_init(&expected);
+    expected.world.energy.battery = 5000;
+    expected.world.maze.width = 9;
+    expected.world.maze.height = 11;
+    expected.seed = UINT64_MAX;
+    CHECK(same_settings(&c, &expected));
+
+    /* What the writer writes loads back to the same settings. */
+    written = settings_text(&c);
+    s2w_match_config_init(&again);
+    CHECK_MSG(parse_text(&again, written.data(), error, sizeof error) == 0, "%s", error);
+    CHECK(same_settings(&c, &again));
+}
+
+TEST(settings_file_errors_name_the_line) {
+    static const struct {
+        const char *text;
+        const char *expected;
+    } cases[] = {
+        {"[simulation]\nseed = 1\nseed = 2\n", "test.toml:3: seed is set twice"},
+        {"[maze]\n[simulation]\n[maze]\n", "test.toml:3: table [maze] appears twice"},
+        {"[nothing]\n", "test.toml:1: unknown table [nothing]"},
+        {"[maze]\n\ncolour = 3\n", "test.toml:3: unknown key colour in [maze]"},
+        {"seed = 1\n", "outside any table"},
+        {"[energy]\nmotor_energy_per_move = 0.5\n", "whole numbers only"},
+        {"[energy]\nmotor_energy_per_move = 5e4\n", "whole numbers only"},
+        {"[energy]\ninitial_battery = -1\n", "must not be negative"},
+        {"[energy]\ninitial_battery = 2147483648\n", "between 0 and 2147483647"},
+        {"[maze]\nwidth = 256\n", "width must be between 3 and 255"},
+        {"[maze]\nwidth = \"9\"\n", "not a string"},
+        {"[maze]\nwidth = true\n", "a whole number is expected"},
+        {"[maze]\nwidth = 0x10\n", "in decimal"},
+        {"[maze]\nwidth = 010\n", "in decimal"},
+        {"[maze]\nwidth = 1__0\n", "underscore"},
+        {"[maze]\nwidth = 10_\n", "underscore"},
+        {"[maze]\nwidth = 10 11\n", "nothing but a comment"},
+        {"[maze]\nwidth\n", "= is expected"},
+        {"[maze\n", "] is expected"},
+        {"[[maze]]\n", "arrays of tables"},
+        {"[simulation]\nround_duration_ms = 50\n", "round_duration_ms cannot be set"},
+        {"[simulation]\nseed = 18446744073709551616\n", "too large"},
+    };
+    S2wMatchConfig c;
+    S2wMatchConfig defaults;
+    char error[512];
+
+    s2w_match_config_init(&defaults);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        s2w_match_config_init(&c);
+        error[0] = '\0';
+        CHECK_MSG(parse_text(&c, cases[i].text, error, sizeof error) != 0, "accepted: %s",
+                  cases[i].text);
+        CHECK_MSG(strstr(error, cases[i].expected) != NULL, "%s: got \"%s\"", cases[i].text,
+                  error);
+    }
+
+    /* A file with an error changes nothing, not even the keys before the error. */
+    s2w_match_config_init(&c);
+    CHECK(parse_text(&c, "[maze]\nwidth = 9\nheight = 1000\n", error, sizeof error) != 0);
+    CHECK(same_settings(&c, &defaults));
+    CHECK(s2w_match_config_load(&c, "/nonexistent/s2w.toml", error, sizeof error) != 0);
+    CHECK(strstr(error, "/nonexistent/s2w.toml") != NULL);
 }
 
 /* ---- firmware in the emulator ------------------------------------------ */
 
-typedef enum { PROBE, WALL_FOLLOWER, EXPLORER, SDK_CHECK, FIRMWARE_COUNT } FirmwareId;
+typedef enum { PROBE, WALL_FOLLOWER, EXPLORER, SDK_CHECK, HOG, FIRMWARE_COUNT } FirmwareId;
 
 static const char *const firmware_elf[FIRMWARE_COUNT] = {
     S2W_SOURCE_DIR "/firmware/examples/m1_probe/build/m1_probe.elf",
     S2W_SOURCE_DIR "/firmware/examples/wall_follower/build/wall_follower.elf",
     S2W_SOURCE_DIR "/firmware/examples/explorer/build/explorer.elf",
     S2W_SOURCE_DIR "/firmware/tests/sdk_check/build/sdk_check.elf",
+    S2W_SOURCE_DIR "/firmware/tests/hog/build/hog.elf",
 };
 
 /* Flash images built in main(), shared by the forked tests; "" if not available. */
@@ -223,9 +395,9 @@ static S2wMatchConfig match_config(FirmwareId id, uint64_t seed, int size, int l
     S2wMatchConfig c;
 
     s2w_match_config_init(&c);
+    c.seed = seed;
     c.world.maze.width = size;
     c.world.maze.height = size;
-    c.world.maze.seed = seed;
     c.world.maze.loop_percent = loops;
     c.flash[0] = flash_of(id);
     c.robot_count = 1;
@@ -233,15 +405,48 @@ static S2wMatchConfig match_config(FirmwareId id, uint64_t seed, int size, int l
     c.emu.qemu = S2W_DEFAULT_QEMU;
     c.emu.rom_dir = S2W_DEFAULT_ROM_DIR;
     c.emu.bwrap = sandbox;
-    c.emu.seed = seed;
     return c;
 }
 
-static S2wMatch *open_match(const S2wMatchConfig *c) {
-    char error[2048];
-    S2wMatch *m = s2w_match_open(c, error, sizeof error);
+/* Two robots: `first` in slot 0, `second` in slot 1. */
+static S2wMatchConfig match_config2(FirmwareId first, FirmwareId second, uint64_t seed, int size,
+                                    int loops) {
+    S2wMatchConfig c = match_config(first, seed, size, loops);
 
+    c.flash[1] = flash_of(second);
+    c.robot_count = 2;
+    return c;
+}
+
+/* Matches still open, so that a failed CHECK still stops their QEMUs at exit. */
+static std::vector<S2wMatch *> live_matches;
+
+static void close_match(S2wMatch *m) {
+    for (size_t i = 0; i < live_matches.size(); i++)
+        if (live_matches[i] == m) {
+            live_matches.erase(live_matches.begin() + (long)i);
+            break;
+        }
+    s2w_match_close(m);
+}
+
+static void close_live_matches(void) {
+    while (!live_matches.empty())
+        close_match(live_matches.back());
+}
+
+static S2wMatch *open_match(const S2wMatchConfig *c) {
+    static bool registered;
+    char error[2048];
+    S2wMatch *m;
+
+    if (!registered) {
+        atexit(close_live_matches);
+        registered = true;
+    }
+    m = s2w_match_open(c, error, sizeof error);
     CHECK_MSG(m != NULL, "%s", error);
+    live_matches.push_back(m);
     return m;
 }
 
@@ -273,7 +478,7 @@ static void play_firmware(const S2wMatchConfig *c, Path *path, S2wRobot *end) {
         note_cell(path, &s2w_match_world(m)->robot[0]);
     }
     *end = s2w_match_world(m)->robot[0];
-    s2w_match_close(m);
+    close_match(m);
 }
 
 /* The native agent of the same name in the same world, recording its path. */
@@ -285,6 +490,7 @@ static void play_native(const S2wMatchConfig *c, bool explorer, Path *path, S2wR
     char error[256];
 
     wc.robot_count = 1;
+    wc.maze.seed = c->seed;
     CHECK_MSG(s2w_world_init(&w, &wc, error, sizeof error) == 0, "%s", error);
     s2w_explorer_init(&ex, wc.cell_mm, S2W_MAZE_MAX_SIDE, 8);
     s2w_wall_follower_init(&wf, wc.cell_mm, true);
@@ -351,6 +557,9 @@ typedef struct {
     std::vector<CheckLine> lines;
     std::vector<S2wSensors> sent;      /* readings sent, by round */
     std::vector<bool> has_sent;
+    std::vector<int64_t> sent_battery; /* the R line's battery and instructions, by round */
+    std::vector<uint64_t> sent_instructions;
+    std::vector<uint64_t> executed;    /* instructions the firmware executed, by round */
     S2wPose start;
     S2wRobot end;
     S2wMatchRobotStats stats;
@@ -380,6 +589,19 @@ static void collect(SdkRun *run, uint32_t round, const S2wRound *report, std::ve
     }
 }
 
+/* The battery and instruction count on the R line a robot was sent. */
+static void read_status_line(const S2wRobotRound *r, int64_t *battery, uint64_t *instructions) {
+    const char *line = r->input;
+
+    if (strncmp(line, "R ", 2) != 0) {
+        line = strstr(r->input, "\nR ");
+        CHECK_MSG(line != NULL, "no R line in: %s", r->input);
+        line++;
+    }
+    CHECK_MSG(sscanf(line, "R %*u %*d %*d %" SCNd64 " %" SCNu64, battery, instructions) == 2,
+              "%s", line);
+}
+
 static void run_sdk_check(SdkRun *run, uint32_t rounds) {
     static S2wMatchRound log;
     S2wMatchConfig c = match_config(SDK_CHECK, 5, 15, 10);
@@ -391,6 +613,9 @@ static void run_sdk_check(SdkRun *run, uint32_t rounds) {
     run->start = s2w_match_world(m)->robot[0].pose;
     run->sent.resize(rounds + 1);
     run->has_sent.assign(rounds + 1, false);
+    run->sent_battery.assign(rounds + 1, 0);
+    run->sent_instructions.assign(rounds + 1, 0);
+    run->executed.assign(rounds + 1, 0);
     play(m, &log, true);
     collect(run, 0, log.robot[0].report, &partial);
     while (!s2w_match_over(m)) {
@@ -398,10 +623,13 @@ static void run_sdk_check(SdkRun *run, uint32_t rounds) {
         collect(run, log.round, log.robot[0].report, &partial);
         run->has_sent[log.round] = log.robot[0].sent_sensors;
         run->sent[log.round] = log.robot[0].sensors;
+        read_status_line(&log.robot[0], &run->sent_battery[log.round],
+                         &run->sent_instructions[log.round]);
+        run->executed[log.round] = log.robot[0].report->instructions;
     }
     run->end = s2w_match_world(m)->robot[0];
     s2w_match_robot_stats(m, 0, &run->stats);
-    s2w_match_close(m);
+    close_match(m);
 }
 
 /* The n-th CHECK line starting with `word`, or NULL. */
@@ -441,6 +669,32 @@ static int check_seen_lines(const SdkRun *run, uint32_t from, uint32_t to) {
     return count;
 }
 
+/*
+ * Every STATUS line must show the battery the host sent in that round, and
+ * as the previous round's instructions what the firmware really executed.
+ */
+static int check_status_lines(const SdkRun *run, uint32_t from, uint32_t to) {
+    int count = 0;
+
+    for (size_t i = 0; i < run->lines.size(); i++) {
+        uint32_t round;
+        int64_t battery;
+        uint64_t last;
+
+        if (sscanf(run->lines[i].text, "STATUS %" SCNu32 " %" SCNd64 " %" SCNu64, &round,
+                   &battery, &last) != 3 || round < from || round > to)
+            continue;
+        CHECK_EQ(round, run->lines[i].round);
+        CHECK_MSG(battery == run->sent_battery[round] && battery > 0,
+                  "round %" PRIu32 ": firmware saw battery %" PRId64 ", host sent %" PRId64,
+                  round, battery, run->sent_battery[round]);
+        CHECK_EQ(last, run->sent_instructions[round]);
+        CHECK_EQ(last, round > 1 ? run->executed[round - 1] : 0);
+        count++;
+    }
+    return count;
+}
+
 TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
     SdkRun run;
     const CheckLine *l;
@@ -452,7 +706,8 @@ TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
     CHECK_MSG(l != NULL && strcmp(l->text, "BOOT 1") == 0, "no BOOT 1");
     l = find(&run, "INFO", 0);
     CHECK(l != NULL);
-    CHECK_MSG(strcmp(l->text, "INFO 200 15 15 4 2 2000 100000") == 0, "%s", l->text);
+    CHECK_MSG(strcmp(l->text, "INFO 200 15 15 4 2 2000 100000 100000000 1 50000 25000 10000") == 0,
+              "%s", l->text);
     CHECK_EQ(l->round, 1); /* robot_init() returns in round 1 */
 
     /* Two moves in one round: the last (TURN_RIGHT) counted. Then BUSY, INVALID. */
@@ -468,7 +723,9 @@ TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
     CHECK(find(&run, "ABILITY", 1) != NULL && strstr(find(&run, "ABILITY", 1)->text, " 0"));
 
     CHECK(check_seen_lines(&run, 1, 12) >= 5);
+    CHECK_EQ(check_status_lines(&run, 1, 12), check_seen_lines(&run, 1, 12));
     CHECK_EQ(run.stats.hellos, 1);
+    CHECK_EQ(run.stats.protocol, S2W_LINK_VERSION);
     CHECK_EQ(run.stats.bad_lines, 0);
 }
 
@@ -522,7 +779,7 @@ TEST(firmware_that_ignores_the_protocol_stays_put) {
     CHECK_MSG(stats.bad_lines >= 29, "%" PRIu32 " bad lines", stats.bad_lines);
     CHECK(s2w_match_world(m)->robot[0].pose.x == start.x &&
           s2w_match_world(m)->robot[0].pose.y == start.y);
-    s2w_match_close(m);
+    close_match(m);
 }
 
 /* Every round's emulator report and the final world are identical across runs. */
@@ -543,12 +800,240 @@ TEST(firmware_match_is_reproducible) {
         }
         world[run] = s2w_world_digest(s2w_match_world(m));
         CHECK(s2w_match_world(m)->robot[0].finished_round > 0);
-        s2w_match_close(m);
+        close_match(m);
     }
     CHECK_EQ(digests[0].size(), digests[1].size());
     for (size_t i = 0; i < digests[0].size(); i++)
         CHECK_MSG(digests[0][i] == digests[1][i], "round %zu differs", i);
     CHECK_EQ(world[0], world[1]);
+}
+
+/* ---- energy, and two robots at once (Milestone 4) ---------------------- */
+
+/* What the tests keep of a match: per robot, every round's report and battery. */
+typedef struct {
+    std::vector<uint64_t> rounds[S2W_MAX_ROBOTS];  /* report digests; 0 where it did not run */
+    std::vector<int64_t> battery[S2W_MAX_ROBOTS];  /* at the end of each round */
+    char info[S2W_MAX_ROBOTS][160];                /* the first I line it was sent */
+    uint64_t world;
+    S2wRobot end[S2W_MAX_ROBOTS];
+    S2wMatchRobotStats stats[S2W_MAX_ROBOTS];
+} MatchTrace;
+
+/* Plays a whole match, checking that every run got exactly its budget. */
+static void play_match(const S2wMatchConfig *c, MatchTrace *t) {
+    static S2wMatchRound log;
+    S2wMatch *m = open_match(c);
+
+    for (int i = 0; i < c->robot_count; i++) {
+        t->rounds[i].clear();
+        t->battery[i].clear();
+        t->info[i][0] = '\0';
+    }
+    play(m, &log, true);
+    for (;;) {
+        for (int i = 0; i < c->robot_count; i++) {
+            const S2wRobotRound *r = &log.robot[i];
+
+            if (r->ran)
+                CHECK_EQ(r->report->ticks, log.round == 0 ? c->boot_ticks : c->round_ticks);
+            if (r->ran && t->info[i][0] == '\0' && r->input[0] == 'I')
+                snprintf(t->info[i], sizeof t->info[i], "%.*s",
+                         (int)(strchr(r->input, '\n') - r->input), r->input);
+            t->rounds[i].push_back(r->ran ? s2w_round_digest(r->report) : 0);
+            t->battery[i].push_back(r->battery);
+        }
+        if (s2w_match_over(m))
+            break;
+        play(m, &log, false);
+    }
+    t->world = s2w_world_digest(s2w_match_world(m));
+    for (int i = 0; i < c->robot_count; i++) {
+        t->end[i] = s2w_match_world(m)->robot[i];
+        s2w_match_robot_stats(m, i, &t->stats[i]);
+    }
+    close_match(m);
+}
+
+/* Compares one robot's first `count` rounds (boot included); 0 compares all. */
+static void check_same_rounds(const MatchTrace *a, const MatchTrace *b, int robot, size_t count) {
+    if (count == 0) {
+        CHECK_EQ(a->rounds[robot].size(), b->rounds[robot].size());
+        count = a->rounds[robot].size();
+    }
+    CHECK(a->rounds[robot].size() >= count && b->rounds[robot].size() >= count);
+    for (size_t k = 0; k < count; k++) {
+        CHECK_MSG(a->rounds[robot][k] == b->rounds[robot][k], "robot %d, round %zu differs",
+                  robot, k);
+        CHECK_EQ(a->battery[robot][k], b->battery[robot][k]);
+    }
+}
+
+/* What a robot is charged is exactly what it did, at the configured prices. */
+TEST(firmware_energy_adds_up) {
+    S2wMatchConfig c = match_config(EXPLORER, 1, 9, 10);
+    const S2wEnergyConfig *price = &c.world.energy;
+    static MatchTrace t;
+    const S2wRobot *r = &t.end[0];
+    const S2wMatchRobotStats *s = &t.stats[0];
+
+    /* Prices that differ, so a charge booked under the wrong use shows. */
+    c.world.energy.per_instruction = 2;
+    c.world.energy.per_move = 30000;
+    c.world.energy.per_turn = 20000;
+    c.world.energy.per_reading = 7000;
+    play_match(&c, &t);
+    CHECK(r->finished_round > 0);
+    CHECK_EQ(r->energy.cpu,
+             (int64_t)(s->boot_instructions + s->instructions) * price->per_instruction);
+    CHECK_EQ(r->energy.sensors, (int64_t)s->senses * price->per_reading);
+    CHECK_EQ(r->energy.motor,
+             (int64_t)r->moves * price->per_move + (int64_t)r->turns * price->per_turn);
+    CHECK_EQ(r->energy.battery + r->energy.cpu + r->energy.motor + r->energy.sensors,
+             price->battery);
+    CHECK_EQ(r->energy.empty_round, -1);
+    for (size_t k = 1; k < t.battery[0].size(); k++)
+        CHECK(t.battery[0][k] <= t.battery[0][k - 1]);
+}
+
+/*
+ * The hog spins on three tasks: from round 2 on it executes exactly its
+ * budget, and no more, every round. Its battery runs out in the round its
+ * instructions add up to the full charge, and its firmware is off after that.
+ */
+TEST(a_robot_that_burns_its_budget_runs_out_on_time) {
+    static S2wMatchRound log;
+    S2wMatchConfig c = match_config(HOG, 2, 9, 10);
+    const int64_t battery = 12000000;
+    S2wMatchRobotStats stats;
+    const S2wWorld *w;
+    S2wMatch *m;
+    uint64_t spent;
+    int64_t expected = -1;
+
+    c.world.energy.battery = battery;
+    m = open_match(&c);
+    play(m, &log, true);
+    CHECK(log.robot[0].requests.hello);
+    spent = log.robot[0].report->instructions;
+    CHECK((int64_t)spent < battery);
+    while (!s2w_match_over(m)) {
+        play(m, &log, false);
+        CHECK(log.robot[0].ran);
+        if (log.round >= 2)
+            CHECK_EQ(log.robot[0].report->instructions, c.round_ticks);
+        spent += log.robot[0].report->instructions;
+        if (expected < 0 && (int64_t)spent >= battery)
+            expected = log.round;
+    }
+    w = s2w_match_world(m);
+    CHECK_MSG(expected > 50, "ran out in round %" PRId64, expected);
+    CHECK_EQ(w->robot[0].energy.empty_round, expected);
+    CHECK_EQ(w->round, expected); /* over at once: without power it can never arrive */
+    CHECK_EQ(w->robot[0].energy.battery, 0);
+    CHECK_EQ(w->robot[0].energy.cpu, battery);
+    s2w_match_robot_stats(m, 0, &stats);
+    CHECK_EQ(stats.rounds_run, expected);
+    CHECK(stats.busy_rounds >= stats.rounds_run - 1);
+    CHECK_EQ(s2w_match_round(m, &log), S2W_MATCH_BAD_ARGUMENT);
+    close_match(m);
+}
+
+/*
+ * A robot's match may depend on its opponent only through the world. The
+ * hog and the probe both stand still on the same cell; the hog burns its
+ * whole budget until its battery runs out halfway through the race, the probe
+ * hardly runs. The explorer must see and do exactly the same against either,
+ * round by round, until it arrives.
+ */
+TEST(an_opponent_affects_a_robot_only_through_the_world) {
+    S2wMatchConfig c = match_config2(EXPLORER, HOG, 4, 9, 10);
+    static MatchTrace with_hog;
+    static MatchTrace with_probe;
+    int64_t arrived;
+
+    c.world.energy.battery = 40000000;
+    c.max_rounds = 900;
+    play_match(&c, &with_hog);
+    c.flash[1] = flash_of(PROBE);
+    play_match(&c, &with_probe);
+    arrived = with_hog.end[0].finished_round;
+    CHECK_MSG(arrived > 0, "the explorer did not arrive");
+    CHECK_MSG(with_hog.end[1].energy.empty_round > 0 &&
+                  with_hog.end[1].energy.empty_round < arrived,
+              "the hog ran out in round %" PRId64, with_hog.end[1].energy.empty_round);
+    CHECK(with_hog.stats[1].busy_rounds > 100);
+    CHECK_EQ(with_probe.stats[1].busy_rounds, 0);
+    check_same_rounds(&with_hog, &with_probe, 0, (size_t)arrived + 1);
+    CHECK_EQ(with_probe.end[0].finished_round, arrived);
+    CHECK_EQ(with_hog.end[0].energy.battery, with_probe.end[0].energy.battery);
+}
+
+/*
+ * The robots of a round run at once by default. Running them one after the
+ * other instead, or repeating the match, must give the same match round for
+ * round. Both robots get the same budget every round (play_match checks)
+ * and the same battery and prices.
+ */
+TEST(two_robot_matches_are_the_same_run_at_once_or_in_turn) {
+    S2wMatchConfig c = match_config2(EXPLORER, WALL_FOLLOWER, 2, 9, 0);
+    static MatchTrace in_turn;
+    static MatchTrace at_once[2];
+
+    c.sequential = true;
+    play_match(&c, &in_turn);
+    c.sequential = false;
+    play_match(&c, &at_once[0]);
+    play_match(&c, &at_once[1]);
+    CHECK(in_turn.end[0].finished_round > 0 && in_turn.end[1].finished_round > 0);
+    CHECK(in_turn.end[0].finished_round != in_turn.end[1].finished_round);
+    CHECK_MSG(strcmp(in_turn.info[0], in_turn.info[1]) == 0, "%s | %s", in_turn.info[0],
+              in_turn.info[1]);
+    for (int run = 0; run < 2; run++) {
+        for (int i = 0; i < 2; i++)
+            check_same_rounds(&in_turn, &at_once[run], i, 0);
+        CHECK_EQ(in_turn.world, at_once[run].world);
+    }
+}
+
+/* The RANDOM value each sdk_check robot printed while booting. */
+static void boot_random(const S2wMatchConfig *c, uint32_t *out) {
+    static S2wMatchRound log;
+    S2wMatch *m = open_match(c);
+
+    play(m, &log, true);
+    for (int i = 0; i < c->robot_count; i++) {
+        const char *p = strstr(log.robot[i].report->console, "CHECK RANDOM ");
+
+        CHECK_MSG(p != NULL, "robot %d printed no RANDOM line", i);
+        CHECK(sscanf(p, "CHECK RANDOM %" SCNu32, &out[i]) == 1);
+    }
+    close_match(m);
+}
+
+/*
+ * Each robot's chip has its own hardware RNG seed, fixed by the match seed
+ * and its slot, so identical firmware in both slots does not make the same
+ * random choices, and a match still repeats exactly.
+ */
+TEST(each_robot_gets_its_own_random_numbers) {
+    S2wMatchConfig pair = match_config2(SDK_CHECK, SDK_CHECK, 5, 9, 10);
+    S2wMatchConfig alone = match_config(SDK_CHECK, 5, 9, 10);
+    S2wMatchConfig other = match_config2(SDK_CHECK, SDK_CHECK, 6, 9, 10);
+    uint32_t a[2];
+    uint32_t b[2];
+    uint32_t c[2];
+    uint32_t d[1];
+
+    boot_random(&pair, a);
+    boot_random(&pair, b);
+    boot_random(&alone, d);
+    boot_random(&other, c);
+    CHECK(a[0] != a[1]);
+    CHECK_EQ(a[0], b[0]);
+    CHECK_EQ(a[1], b[1]);
+    CHECK_EQ(d[0], a[0]); /* depends on the slot, not on who else is playing */
+    CHECK(c[0] != a[0] && c[1] != a[1]);
 }
 
 TEST(match_refuses_bad_settings_and_misuse) {
@@ -565,6 +1050,12 @@ TEST(match_refuses_bad_settings_and_misuse) {
     c.robot_count = 1;
     c.round_ticks = 0;
     CHECK(s2w_match_open(&c, error, sizeof error) == NULL);
+    c.round_ticks = (uint64_t)INT32_MAX + 1; /* more than the link can carry */
+    CHECK(s2w_match_open(&c, error, sizeof error) == NULL);
+    c.round_ticks = 100000;
+    c.world.energy.per_move = -1;
+    CHECK(s2w_match_open(&c, error, sizeof error) == NULL);
+    CHECK(strstr(error, "energy") != NULL);
 
     c = match_config(EXPLORER, 1, 9, 10);
     c.max_rounds = 1;
@@ -575,7 +1066,7 @@ TEST(match_refuses_bad_settings_and_misuse) {
     play(m, &log, false);
     CHECK(s2w_match_over(m));
     CHECK_EQ(s2w_match_round(m, &log), S2W_MATCH_BAD_ARGUMENT); /* over */
-    s2w_match_close(m);
+    close_match(m);
 }
 
 static const TestCase tests[] = {
@@ -584,12 +1075,20 @@ static const TestCase tests[] = {
     TEST_ENTRY(link_counts_bad_and_overlong_lines),
     TEST_ENTRY(link_last_move_counts_and_hello_cancels_earlier_requests),
     TEST_ENTRY(link_formats_info_and_status_lines),
+    TEST_ENTRY(default_settings_file_matches_the_built_in_defaults),
+    TEST_ENTRY(settings_file_overrides_only_what_it_sets),
+    TEST_ENTRY(settings_file_errors_name_the_line),
     TEST_ENTRY(explorer_firmware_reaches_the_station_like_the_native_explorer),
     TEST_ENTRY(wall_follower_firmware_reaches_the_station_like_the_native_one),
     TEST_ENTRY(sdk_reports_exactly_what_the_host_sent_and_decided),
     TEST_ENTRY(robot_rejoins_the_match_after_a_reboot),
     TEST_ENTRY(firmware_that_ignores_the_protocol_stays_put),
     TEST_ENTRY(firmware_match_is_reproducible),
+    TEST_ENTRY(firmware_energy_adds_up),
+    TEST_ENTRY(a_robot_that_burns_its_budget_runs_out_on_time),
+    TEST_ENTRY(an_opponent_affects_a_robot_only_through_the_world),
+    TEST_ENTRY(two_robot_matches_are_the_same_run_at_once_or_in_turn),
+    TEST_ENTRY(each_robot_gets_its_own_random_numbers),
     TEST_ENTRY(match_refuses_bad_settings_and_misuse),
 };
 

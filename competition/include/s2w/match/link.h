@@ -11,8 +11,9 @@
  *
  * Host -> firmware, at the start of a round:
  *   I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
- *   R <round> <motion> <at_station> <move_seq> <move_result> <ability_seq>
- *     <ability_result> [<front> <right> <back> <left> <radar>]
+ *     <battery> <per_instruction> <per_move> <per_turn> <per_reading>
+ *   R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result>
+ *     <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
  *
  * The I line answers HELLO. The R line comes every round and is always the
  * last; the readings are on it only after a SENSE.
@@ -25,7 +26,7 @@
 
 #include "s2w/sim/world.h"
 
-#define S2W_LINK_VERSION 1
+#define S2W_LINK_VERSION 2
 #define S2W_LINK_LINE_MAX 63 /* longest request, newline excluded; longer ones are dropped */
 #define S2W_LINK_SEQ_MAX 65535u
 
@@ -70,6 +71,7 @@ typedef struct S2wLinkInfo {
     int turn_rounds;
     int range_mm;
     uint64_t ticks_per_round;
+    S2wEnergyConfig energy;  /* battery 0: no battery */
 } S2wLinkInfo;
 
 /* The R line. Results are S2wResult values or S2W_LINK_UNAVAILABLE. */
@@ -77,6 +79,8 @@ typedef struct S2wLinkStatus {
     uint32_t round;
     S2wMotion motion;
     bool at_station;
+    int64_t battery;         /* left; -1 without a battery */
+    uint64_t instructions;   /* executed in the robot's previous round; 0 in round 1 */
     uint32_t move_seq;       /* the last MOVE judged since HELLO; 0 = none */
     int move_result;
     uint32_t ability_seq;

@@ -49,3 +49,8 @@ target_include_directories(match_tests PRIVATE support)
 target_link_libraries(match_tests PRIVATE s2w_match s2w_defaults s2w_style)
 target_compile_definitions(match_tests PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 s2w_add_tests(match_tests ${CMAKE_CURRENT_SOURCE_DIR}/match/match_test.cpp match 300)
+
+# Not part of CTest: plays one two-robot match many times at once (see the source).
+add_executable(match_stress stress/match_stress.cpp)
+target_link_libraries(match_stress PRIVATE s2w_match s2w_defaults s2w_style Threads::Threads)
+target_compile_definitions(match_stress PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

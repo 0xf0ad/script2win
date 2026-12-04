@@ -148,6 +148,7 @@ typedef struct {
     Text link;                  /* all UART1 output */
     Text console;               /* all UART0 output */
     void (*before_round)(void); /* optional hook, e.g. host-side jitter */
+    uint64_t ticks;             /* granted to the run under way */
     S2wRound round;             /* the latest round */
 } Guest;
 
@@ -206,22 +207,32 @@ static Trace take_trace(Guest *g)
     return t;
 }
 
-/* Runs one round of `ticks`, delivering `input` (or nothing), and records it. */
-static const S2wRound *step_ticks(Guest *g, const char *input, uint64_t ticks)
+/* Starts one round of `ticks`, delivering `input` (or nothing). */
+static void step_begin(Guest *g, const char *input, uint64_t ticks)
+{
+    int rc;
+
+    if (g->before_round != NULL) {
+        g->before_round();
+    }
+    rc = s2w_emu_start(g->emu, ticks, input, input != NULL ? strlen(input) : 0);
+    CHECK_MSG(rc == S2W_EMU_OK, "%s", s2w_emu_error(g->emu));
+    g->ticks = ticks;
+}
+
+/* Waits for the round step_begin() started, and records it. */
+static const S2wRound *step_end(Guest *g)
 {
     S2wRound *r = &g->round;
     uint32_t expected = g->trace.empty() ? 1 : trace_last(&g->trace)->number + 1;
     RoundSummary s;
     int rc;
 
-    if (g->before_round != NULL) {
-        g->before_round();
-    }
-    rc = s2w_emu_run(g->emu, ticks, input, input != NULL ? strlen(input) : 0, r);
+    rc = s2w_emu_finish(g->emu, r);
     CHECK_MSG(rc == S2W_EMU_OK, "%s", s2w_emu_error(g->emu));
 
     /* Invariants that must hold for every round of every test. */
-    CHECK_EQ(r->ticks, ticks);
+    CHECK_EQ(r->ticks, g->ticks);
     CHECK_MSG(r->instructions <= r->ticks, "%" PRIu64 " > %" PRIu64, r->instructions,
               r->ticks);
     CHECK_EQ(r->number, expected);
@@ -236,6 +247,13 @@ static const S2wRound *step_ticks(Guest *g, const char *input, uint64_t ticks)
     s.digest = s2w_round_digest(r);
     g->trace.push_back(s);
     return r;
+}
+
+/* Runs one round of `ticks`, delivering `input` (or nothing), and records it. */
+static const S2wRound *step_ticks(Guest *g, const char *input, uint64_t ticks)
+{
+    step_begin(g, input, ticks);
+    return step_end(g);
 }
 
 /* One round of the standard budget. */
@@ -608,6 +626,37 @@ TEST(hardware_rng_follows_the_seed)
     CHECK_MSG(strcmp(first, other) != 0, "%s", first);
 }
 
+/*
+ * Two guests running at once (s2w_emu_start, then s2w_emu_finish) each get
+ * exactly the rounds they get alone, whichever is waited for first.
+ */
+TEST(emulators_running_at_once_do_not_affect_each_other)
+{
+    Trace alone = chaos_run(NULL);
+    size_t boot_rounds = alone.size() - 101; /* chaos_run: boot, CHAOS, 100 more */
+    Guest *a = guest_open();
+    Guest *b = guest_open();
+
+    for (size_t i = 0; i < alone.size(); i++) {
+        const char *input = i == boot_rounds ? "CHAOS\n" : NULL;
+
+        step_begin(a, input, BUDGET);
+        step_begin(b, input, BUDGET);
+        if (i % 2 == 0) {
+            step_end(a);
+            step_end(b);
+        } else {
+            step_end(b);
+            step_end(a);
+        }
+    }
+    CHECK(contains(&a->link, "CHAOS ") && contains(&b->link, "CHAOS "));
+    expect_same(&alone, take_trace(a));
+    expect_same(&alone, take_trace(b));
+    guest_close(a);
+    guest_close(b);
+}
+
 /* Two software restarts, then a TIME reading. */
 static Trace reboot_run(void)
 {
@@ -880,6 +929,14 @@ TEST(bad_arguments_leave_the_emulator_running)
     memset(big, 'x', sizeof big);
     rc = s2w_emu_run(g->emu, BUDGET, big, sizeof big, &g->round);
     CHECK_MSG(rc == S2W_EMU_BAD_ARGUMENT, "too much input: %d", rc);
+    rc = s2w_emu_finish(g->emu, &g->round);
+    CHECK_MSG(rc == S2W_EMU_BAD_ARGUMENT, "finish with no run under way: %d", rc);
+    step_begin(g, NULL, BUDGET);
+    rc = s2w_emu_start(g->emu, BUDGET, NULL, 0);
+    CHECK_MSG(rc == S2W_EMU_BAD_ARGUMENT, "a second start: %d", rc);
+    rc = s2w_emu_run(g->emu, BUDGET, NULL, 0, &g->round);
+    CHECK_MSG(rc == S2W_EMU_BAD_ARGUMENT, "run during a run: %d", rc);
+    step_end(g);
     /* Nothing ran: the next round follows on from the last good one. */
     CHECK_EQ(until(g, "PONG still here\n", 3, "PING still here\n"), 1);
     guest_close(g);
@@ -953,6 +1010,7 @@ static const TestCase tests[] = {
     TEST_ENTRY(instruction_count_matches_independent_plugin),
     TEST_ENTRY(preemptive_workload_is_reproducible_under_host_noise),
     TEST_ENTRY(hardware_rng_follows_the_seed),
+    TEST_ENTRY(emulators_running_at_once_do_not_affect_each_other),
     TEST_ENTRY(guest_reboot_is_reproducible),
     TEST_ENTRY(panic_reboots_the_chip),
     TEST_ENTRY(power_cycle_gives_an_identical_fresh_chip),

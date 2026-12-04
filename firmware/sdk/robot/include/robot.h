@@ -15,6 +15,12 @@
  *     returns readings taken then, after every robot has moved.
  *   - robot_get_status() returns at once, as of the start of this round.
  *
+ * Everything costs energy from the robot's battery: every instruction the
+ * firmware executes (sleeping inside the SDK executes none), every set of
+ * readings, every move and turn. When the battery is empty the robot shuts
+ * down for the rest of the match. RobotStatus.battery says what is left and
+ * MatchInfo the prices.
+ *
  * Typical loop, one decision per round:
  *
  *   robot_init();
@@ -36,7 +42,7 @@
 extern "C" {
 #endif
 
-#define ROBOT_PROTOCOL_VERSION 1
+#define ROBOT_PROTOCOL_VERSION 2
 
 /* A distance sensor that sees nothing within its range. */
 #define SENSOR_NO_READING (-1)
@@ -92,6 +98,8 @@ typedef struct {
     bool at_station;             /* reached the broadcast station: finished */
     ActionResult move_result;    /* of the latest robot_move() */
     ActionResult ability_result; /* of the latest robot_use_ability() */
+    int32_t battery;             /* energy left at the start of this round; -1: no limit */
+    uint32_t last_instructions;  /* instructions executed in the previous round (0 in round 1) */
 } RobotStatus;
 
 /* Fixed facts about the match, sent once when the robot starts. */
@@ -103,6 +111,12 @@ typedef struct {
     int turn_rounds;          /* rounds a quarter turn takes */
     int sensor_range_mm;      /* distance sensors see this far */
     uint32_t ticks_per_round; /* instruction slots the firmware gets each round */
+    /* Energy, in the same units as RobotStatus.battery. */
+    int32_t battery_capacity; /* a full battery; 0: no limit */
+    int32_t energy_per_instruction;
+    int32_t energy_per_move;     /* one cell */
+    int32_t energy_per_turn;     /* one quarter turn */
+    int32_t energy_per_reading;  /* one robot_read_sensors() */
 } MatchInfo;
 
 /*

@@ -14,7 +14,7 @@
 #include "freertos/FreeRTOS.h"
 
 #define LINK UART_NUM_1 /* the robot link; UART0 stays the console */
-#define HOST_LINE_MAX 96     /* longest host line accepted */
+#define HOST_LINE_MAX 160    /* longest host line accepted */
 
 static bool s_installed;      /* UART driver set up */
 static bool s_started;        /* robot_init() has returned */
@@ -81,12 +81,15 @@ static bool valid_result(int32_t r)
     return r >= RESULT_NONE && r <= RESULT_UNAVAILABLE && r != RESULT_PENDING;
 }
 
-/* I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks> */
+/*
+ * I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
+ *   <battery> <per_instruction> <per_move> <per_turn> <per_reading>
+ */
 static void on_info(const char *s)
 {
-    int32_t f[8];
+    int32_t f[13];
 
-    if (parse_fields(s, f, 8) != 8) {
+    if (parse_fields(s, f, 13) != 13 || f[0] != ROBOT_PROTOCOL_VERSION) {
         return;
     }
     s_info.cell_mm = f[1];
@@ -96,39 +99,46 @@ static void on_info(const char *s)
     s_info.turn_rounds = f[5];
     s_info.sensor_range_mm = f[6];
     s_info.ticks_per_round = (uint32_t)f[7];
+    s_info.battery_capacity = f[8];
+    s_info.energy_per_instruction = f[9];
+    s_info.energy_per_move = f[10];
+    s_info.energy_per_turn = f[11];
+    s_info.energy_per_reading = f[12];
     s_have_info = true;
     s_info_round = s_rounds;
 }
 
 /*
- * R <round> <motion> <at_station> <move_seq> <move_result> <ability_seq>
- *   <ability_result> [<front> <right> <back> <left> <radar>]
+ * R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result>
+ *   <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
  */
 static void on_round(const char *s)
 {
-    int32_t f[12];
-    int n = parse_fields(s, f, 12);
+    int32_t f[14];
+    int n = parse_fields(s, f, 14);
 
-    if ((n != 7 && n != 12) || f[1] < MOTION_IDLE || f[1] > MOTION_TURNING ||
-        !valid_result(f[4]) || !valid_result(f[6])) {
+    if ((n != 9 && n != 14) || f[1] < MOTION_IDLE || f[1] > MOTION_TURNING ||
+        !valid_result(f[6]) || !valid_result(f[8])) {
         return;
     }
     s_status.round = (uint32_t)f[0];
     s_status.motion = (Motion)f[1];
     s_status.at_station = f[2] != 0;
+    s_status.battery = f[3];
+    s_status.last_instructions = (uint32_t)f[4];
     /* A verdict counts only for the request this firmware sent last. */
-    if (s_move_seq != 0 && f[3] == s_move_seq) {
-        s_status.move_result = (ActionResult)f[4];
+    if (s_move_seq != 0 && f[5] == s_move_seq) {
+        s_status.move_result = (ActionResult)f[6];
     }
-    if (s_ability_seq != 0 && f[5] == s_ability_seq) {
-        s_status.ability_result = (ActionResult)f[6];
+    if (s_ability_seq != 0 && f[7] == s_ability_seq) {
+        s_status.ability_result = (ActionResult)f[8];
     }
-    if (n == 12) {
-        s_sensors.front_mm = f[7];
-        s_sensors.right_mm = f[8];
-        s_sensors.back_mm = f[9];
-        s_sensors.left_mm = f[10];
-        s_sensors.radar_mm = f[11];
+    if (n == 14) {
+        s_sensors.front_mm = f[9];
+        s_sensors.right_mm = f[10];
+        s_sensors.back_mm = f[11];
+        s_sensors.left_mm = f[12];
+        s_sensors.radar_mm = f[13];
         s_new_sensors = true;
     }
     s_rounds++;

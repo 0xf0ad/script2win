@@ -14,7 +14,7 @@ Code: `simulator/` (headers in `simulator/include/s2w/sim/`), tests in
 
 | Header | What it has |
 |---|---|
-| `world.h` | the world, one round at a time: `s2w_world_init`, `s2w_world_observe`, `s2w_world_step` |
+| `world.h` | the world, one round at a time: `s2w_world_init`, `s2w_world_observe`, `s2w_world_step`; the battery (`energy.cpp`) |
 | `maze.h` | generation, walls, shortest paths, text rendering |
 | `agents.h` | the native agents and `s2w_run` |
 | `rng.h` | the seeded random numbers everything uses |
@@ -32,7 +32,7 @@ config.maze.seed = 7;
 if (s2w_world_init(&world, &config, error, sizeof(error)) != 0)
     die(error);
 
-while (world.robot[0].finished_round < 0 && world.round < 2000) {
+while (!s2w_world_over(&world) && world.round < 2000) {
     S2wObservation seen;
     S2wAction action;
 
@@ -55,6 +55,7 @@ What a controller gets (`S2wObservation`):
 | `last_result` | what happened to the last real action: `OK`, `BUMPED` (wall) or `BLOCKED` (robot) |
 | `at_station` | it has arrived |
 | `round` | rounds completed so far |
+| `battery` | energy left; `-1` if the world has no battery |
 
 It is never told its position or the maze. The actions are `S2W_FORWARD`,
 `S2W_BACKWARD`, `S2W_TURN_LEFT`, `S2W_TURN_RIGHT` and `S2W_STOP`, in the
@@ -127,6 +128,16 @@ round, so the result does not depend on which robot is numbered first.
 * Every robot draws its noise from an identical stream, in a fixed order:
   neither robot's number gives it luckier noise.
 
+### Energy
+
+Each robot has a battery: readings, moves and turns are charged as they
+happen, and `s2w_world_spend_cpu()` charges a firmware's instructions. A
+robot whose battery is empty gets `S2W_RESULT_NO_ENERGY` for every action and
+reads nothing, but finishes a move already under way and stays in the maze as
+an obstacle. `s2w_world_racing()` tells whether a robot can still arrive, and
+`s2w_world_over()` whether any can. The rules, the prices and how they were
+chosen are in [energy.md](energy.md).
+
 ### Winning
 
 `robot[i].finished_round` is the round a robot first entered the station. Match
@@ -148,6 +159,11 @@ milestones; `s2w-sim` just compares arrival rounds.
 | `distance_noise_mm` | 10 | |
 | `radar_range_mm` | 0 | the station is heard everywhere |
 | `radar_noise_mm` | 50 | |
+| `energy.battery` | 100,000,000 | 0 for no battery |
+| `energy.per_instruction` | 1 | |
+| `energy.per_move` | 50,000 | |
+| `energy.per_turn` | 25,000 | |
+| `energy.per_reading` | 10,000 | |
 
 ## Determinism
 
@@ -205,6 +221,12 @@ In the 500 default races, robot 0 won 269 and robot 1 won 231, a difference
 within chance. The two misses were the explorers getting in each other's way
 in a long corridor until time ran out.
 
+These figures date from before the battery. They would not change with it in
+the 2,000-round runs: a native agent pays only for readings and motions, at
+most 22,500 units a round, so about 45 million in 2,000 rounds. The races with
+a generous round limit would have run out of energy; the tests run them
+without a battery.
+
 ## s2w-sim
 
 ```bash
@@ -212,23 +234,23 @@ in a long corridor until time ran out.
 ```
 
 It prints the maze (`*` is the station; `^ > v <` are robots by heading), the
-length of the shortest path from the starts, and how each robot did.
-`--agent wall`, `--loops`, `--noise`, `--move-rounds` and `--rounds` change the
-run. With `--robots 2`, both run the same agent and race.
+length of the shortest path from the starts, and how each robot did, energy
+included. `--agent wall`, `--loops`, `--noise`, `--move-rounds`, `--battery`
+and `--rounds` change the run. With `--robots 2`, both run the same agent and
+race.
 
-## Not in this milestone
+## Not yet
 
-* Battery, health and the battery sensor (Milestone 4, with energy).
-* Abilities (Milestone 5).
-* TOML configuration: settings are an `S2wWorldConfig` struct and `s2w-sim`
-  options for now.
+* Health and abilities (Milestone 5).
+* `s2w-sim` takes options only; the settings file ([configuration.md](configuration.md))
+  is read by `s2w-match`.
 
 ## Layout
 
 The brief suggested a directory per concern (`maze/`, `robot/`, `sensors/`,
 `physics/` ...). With grid movement those are a few hundred lines each, so the
-simulator has one file per concern under `simulator/src/` instead. Energy and
-abilities will be added as their own files.
+simulator has one file per concern under `simulator/src/` instead, energy
+among them. Abilities will be added the same way.
 
 Doors, obstacles, traps and energy cells, optional in the brief, are not
 planned.

@@ -3,18 +3,27 @@
  * simulator. This is the only code that knows both; the emulator knows
  * nothing about mazes, and the world nothing about QEMU.
  *
- * Every robot has its own emulator. A match is a boot phase, then rounds:
+ * Every robot has its own emulator and battery. A match is a boot phase,
+ * then rounds:
  *
  *   boot     every emulator runs boot_ticks with no input, so ESP-IDF can
- *            start and the SDK can send HELLO. The world does not move.
- *   round k  for each robot still racing: send the lines for round k (I after
- *            a HELLO, then R, with readings if SENSE was asked for), run
- *            exactly round_ticks, read the requests it wrote. Then apply
- *            every robot's movement in one s2w_world_step(); readings asked
- *            for in round k are taken after that step.
+ *            start and the SDK can send HELLO. The world does not move. The
+ *            instructions executed are charged to the battery.
+ *   round k  for each robot still racing with power: send the lines for
+ *            round k (I after a HELLO, then R, with readings if SENSE was
+ *            asked for, charged now), run exactly round_ticks, charge the
+ *            instructions executed, read the requests it wrote. Then apply
+ *            every robot's movement in one s2w_world_step(), which charges
+ *            the moves and turns it starts.
  *
- * Robots run one after another, so the host's scheduling cannot affect the
- * result. A robot that has reached the station is not run again.
+ * All robots of a round run at the same time, each in its own QEMU process.
+ * Nothing passes between them during a round, and each one's result depends
+ * only on its own inputs, so this changes host time, not results;
+ * `sequential` runs them one after another to show it.
+ *
+ * A robot stops being run when it reaches the station or its battery is
+ * empty. Without power it stays where it is (after finishing a move already
+ * under way), and the requests of the round it ran out in are refused.
  */
 #ifndef S2W_MATCH_MATCH_H
 #define S2W_MATCH_MATCH_H
@@ -34,25 +43,28 @@ enum {
 };
 
 typedef struct S2wMatchConfig {
-    S2wWorldConfig world;      /* world.robot_count is set from robot_count */
-    S2wEmuConfig emu;          /* qemu, rom_dir, sandbox, shift, seed; flash is ignored */
+    uint64_t seed;             /* the maze, sensor noise, tie-breaks and the guests' RNGs */
+    S2wWorldConfig world;      /* world.maze.seed and world.robot_count are set from the above */
+    S2wEmuConfig emu;          /* qemu, rom_dir, sandbox, shift; flash and seed are ignored */
     const char *flash[S2W_MAX_ROBOTS]; /* each robot's flash image */
     int robot_count;
-    uint64_t round_ticks;      /* each robot's budget per round */
+    uint64_t round_ticks;      /* each robot's budget per round, at most 2^31 - 1 */
     uint64_t boot_ticks;       /* before round 1 */
     uint32_t max_rounds;
+    bool sequential;           /* run the robots of a round one after another */
 } S2wMatchConfig;
 
 /* What happened to one robot in one round (or in the boot phase). */
 typedef struct S2wRobotRound {
-    bool ran;                  /* false once it has finished */
-    char input[256];           /* the lines sent at the start of the round */
+    bool ran;                  /* false once it has arrived or has no power */
+    char input[320];           /* the lines sent at the start of the round */
     size_t input_len;
     bool sent_sensors;         /* the R line carried these readings */
     S2wSensors sensors;
     S2wRequests requests;      /* what its firmware wrote */
     S2wAction action;          /* what the world was given (STOP if nothing valid) */
     int result;                /* S2wResult of a MOVE; S2W_RESULT_NONE without one */
+    int64_t battery;           /* left at the end of the round, after every charge */
     const S2wRound *report;    /* the emulator's report; valid until the next call */
 } S2wRobotRound;
 
@@ -63,8 +75,18 @@ typedef struct S2wMatchRound {
 
 typedef struct S2wMatch S2wMatch;
 
-/* Defaults: the world's, one robot, 100000 ticks per round, 4000000 to boot, 2000 rounds. */
+/*
+ * Defaults: the world's, seed 1, one robot, 100000 ticks per round, 4000000
+ * to boot, 2000 rounds, robots run at the same time.
+ */
 void s2w_match_config_init(S2wMatchConfig *config);
+
+/*
+ * The seed of robot `robot`'s hardware random number generator: different
+ * for each robot, so identical firmware in both slots does not make the same
+ * random choices, and fixed by the match seed.
+ */
+uint64_t s2w_match_guest_seed(uint64_t seed, int robot);
 
 /* Builds the world and powers on one emulator per robot. NULL on failure, with `error` set. */
 S2wMatch *s2w_match_open(const S2wMatchConfig *config, char *error, size_t error_size);
@@ -75,7 +97,10 @@ int s2w_match_boot(S2wMatch *match, S2wMatchRound *log);
 /* Plays one round. `log` may be NULL. */
 int s2w_match_round(S2wMatch *match, S2wMatchRound *log);
 
-/* True when every robot has reached the station or max_rounds have been played. */
+/*
+ * True when no robot can still reach the station (each has arrived or run
+ * out of energy) or max_rounds have been played.
+ */
 bool s2w_match_over(const S2wMatch *match);
 
 /* Boots, then plays rounds until the match is over. */
@@ -83,12 +108,16 @@ int s2w_match_play(S2wMatch *match);
 
 const S2wWorld *s2w_match_world(const S2wMatch *match);
 
-/* Per-robot counters. */
+/* Per-robot counters. Energy is in the world: s2w_match_world(m)->robot[i].energy. */
 typedef struct S2wMatchRobotStats {
     uint32_t hellos;           /* HELLO lines: 1 after a normal start, more after reboots */
+    uint32_t protocol;         /* the version in the last HELLO; 0 before one */
     uint32_t guest_resets;     /* reboots of the chip */
     uint64_t instructions;     /* executed during the rounds (boot excluded) */
     uint64_t boot_instructions;
+    uint32_t rounds_run;       /* rounds its firmware ran in */
+    uint32_t busy_rounds;      /* ... of which it used every tick: it never slept */
+    uint64_t peak_instructions; /* the most in one round */
     uint32_t moves;            /* MOVE lines */
     uint32_t senses;           /* SENSE requests answered */
     uint32_t bad_lines;

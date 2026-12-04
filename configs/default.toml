@@ -1,0 +1,51 @@
+# script2win match settings: the defaults, written out.
+#
+#   s2w-match --config configs/default.toml --elf robot.elf
+#
+# Every key is optional; a key left out keeps its default. Values are whole
+# numbers. docs/configuration.md explains each one; docs/energy.md explains
+# the energy model and how its prices were chosen.
+
+[simulation]
+# Maze, sensor noise, tie-breaks and each robot's hardware RNG. The command
+# line's --seed overrides it.
+seed = 1
+# Instruction slots (ticks) each robot gets per round. A busy CPU executes one
+# instruction per tick; a sleeping one lets them pass. Unused ticks are lost.
+instruction_budget_per_round = 100_000
+# Ticks each robot gets to boot ESP-IDF before round 1 (it needs about 2M).
+boot_instruction_budget = 4_000_000
+maximum_rounds = 2_000
+# One tick lasts 2^shift ns of the chip's time: 100000 ticks = 51.2 ms.
+# The round's length follows from this and the budget; it is not set on its own.
+icount_shift = 9
+
+[maze]
+width = 15
+height = 15
+# Share of the remaining walls knocked down to make loops; 0: one path only.
+loop_percent = 10
+# How far the two starts are from the station, as a share of the furthest
+# distance two cells have in common.
+start_percent = 100
+
+[robot]
+cell_mm = 200
+move_rounds = 4   # rounds per cell of travel
+turn_rounds = 2   # rounds per quarter turn
+
+[sensors]
+distance_range_mm = 2000
+distance_noise_mm = 10   # keep below cell_mm / 2
+radar_range_mm = 0       # 0: the station is heard everywhere
+radar_noise_mm = 50
+
+[energy]
+# In whole energy units: the brief's example values times 100,000, so one
+# instruction costs one unit. A turn costs half a move because it takes half
+# as long. docs/energy.md has the measurements behind these values.
+initial_battery = 100_000_000      # 0: no battery (use is still counted)
+cpu_energy_per_instruction = 1     # boot included; sleeping costs nothing
+motor_energy_per_move = 50_000     # per cell, when the move starts
+motor_energy_per_turn = 25_000     # per quarter turn, when it starts
+sensor_energy_per_read = 10_000    # four distances and the radar

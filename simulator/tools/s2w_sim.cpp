@@ -28,6 +28,7 @@ static const char usage[] =
     "  --noise MM        distance sensor noise (default 10)\n"
     "  --move-rounds N   rounds per cell (default 4)\n"
     "  --turn-rounds N   rounds per quarter turn (default 2)\n"
+    "  --battery N       energy units in a full battery; 0 for none (default 100000000)\n"
     "  --rounds N        give up after N rounds (default 2000)\n";
 
 /* A whole non-negative number, or false. */
@@ -38,6 +39,17 @@ static bool parse_number(const char *text, long *value) {
     errno = 0;
     *value = strtol(text, &end, 10);
     return errno == 0 && *end == '\0';
+}
+
+/* One robot's energy, in a line. */
+static void print_energy(const S2wEnergy *e, int64_t full) {
+    if (e->battery < 0)
+        printf("  energy: no battery;");
+    else if (e->empty_round >= 0)
+        printf("  energy: ran out in round %" PRId64 ";", e->empty_round);
+    else
+        printf("  energy: %" PRId64 " of %" PRId64 " left;", e->battery, full);
+    printf(" used %" PRId64 " moving and %" PRId64 " sensing\n", e->motor, e->sensors);
 }
 
 static void print(const std::vector<char> *text) {
@@ -86,6 +98,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(a, "--turn-rounds")) {
             ok = parse_number(v, &n);
             config.turn_rounds = (int)n;
+        } else if (!strcmp(a, "--battery")) {
+            ok = parse_number(v, &n);
+            config.energy.battery = n;
         } else if (!strcmp(a, "--rounds")) {
             ok = parse_number(v, &rounds);
         } else {
@@ -151,6 +166,7 @@ int main(int argc, char **argv) {
             else
                 printf("robot %d: not there after %" PRIu32 " rounds", i, world.round);
             printf(" (%" PRIu32 " cells travelled, %" PRIu32 " bumps)\n", r->moves, r->bumps);
+            print_energy(&r->energy, config.energy.battery);
         }
         if (config.robot_count == 2) {
             int64_t a = world.robot[0].finished_round;

@@ -3,6 +3,7 @@ add_library(s2w_sim
     src/rng.cpp
     src/maze.cpp
     src/world.cpp
+    src/energy.cpp
     src/agents.cpp)
 target_include_directories(s2w_sim PUBLIC include)
 target_link_libraries(s2w_sim PRIVATE s2w_style)

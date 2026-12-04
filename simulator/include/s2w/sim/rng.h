@@ -19,6 +19,7 @@ enum {
     S2W_STREAM_MAZE = 1,    /* maze layout and start positions */
     S2W_STREAM_SENSORS = 2, /* sensor noise; every robot gets the same stream */
     S2W_STREAM_RULES = 3,   /* tie-breaks, such as who wins the first contested cell */
+    S2W_STREAM_GUEST = 16,  /* plus the robot number: its chip's hardware RNG seed */
 };
 
 /* Seeds `rng` for (`seed`, `stream`); different streams do not overlap in practice. */

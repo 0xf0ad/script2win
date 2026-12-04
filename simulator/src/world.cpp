@@ -25,6 +25,12 @@ void s2w_world_config_init(S2wWorldConfig *c) {
     c->distance_noise_mm = 10;
     c->radar_range_mm = 0;
     c->radar_noise_mm = 50;
+    /* The brief's example values, in units of 1/100000 (docs/energy.md). */
+    c->energy.battery = 100000000;
+    c->energy.per_instruction = 1;
+    c->energy.per_move = 50000;
+    c->energy.per_turn = 25000;
+    c->energy.per_reading = 10000;
 }
 
 static void report(char *error, size_t error_size, const char *message) {
@@ -42,6 +48,12 @@ static void reset_robot(S2wWorld *w, int i, S2wPose pose) {
     r->finished_round = -1;
     r->moves = 0;
     r->bumps = 0;
+    r->turns = 0;
+    r->energy.battery = w->config.energy.battery > 0 ? w->config.energy.battery : -1;
+    r->energy.cpu = 0;
+    r->energy.motor = 0;
+    r->energy.sensors = 0;
+    r->energy.empty_round = -1;
     /* The same stream for every robot: equal readings get equal noise. */
     s2w_rng_seed(&r->sensor_rng, w->config.maze.seed, S2W_STREAM_SENSORS);
 }
@@ -64,6 +76,17 @@ int s2w_world_init(S2wWorld *w, const S2wWorldConfig *c, char *error, size_t err
         c->radar_noise_mm < 0) {
         report(error, error_size, "sensor ranges and noise must not be negative");
         return -1;
+    }
+    {
+        const S2wEnergyConfig *e = &c->energy;
+        const int64_t values[] = {e->battery, e->per_instruction, e->per_move, e->per_turn,
+                                  e->per_reading};
+
+        for (size_t i = 0; i < sizeof values / sizeof values[0]; i++)
+            if (values[i] < 0 || values[i] > INT32_MAX) {
+                report(error, error_size, "energy values must be between 0 and 2147483647");
+                return -1;
+            }
     }
     w->config = *c;
     if (s2w_maze_generate(&w->maze, &c->maze, error, error_size) != 0)
@@ -177,6 +200,12 @@ void s2w_world_sense(S2wWorld *w, int robot, S2wSensors *s) {
     int64_t dy = (int64_t)(r->pose.y - w->maze.station.y) * c->cell_mm;
     int32_t radar = (int32_t)isqrt((uint64_t)(dx * dx + dy * dy));
 
+    if (!s2w_world_has_power(w, robot)) {
+        s->front_mm = s->right_mm = s->back_mm = s->left_mm = S2W_NO_READING;
+        s->radar_mm = S2W_NO_READING;
+        return;
+    }
+    s2w_world_draw(w, robot, S2W_USE_SENSORS, c->energy.per_reading);
     if (c->radar_range_mm > 0 && radar > c->radar_range_mm)
         radar = S2W_NO_READING;
     /* Fixed order: front, right, back, left, radar. */
@@ -198,6 +227,7 @@ void s2w_world_observe(S2wWorld *w, int robot, S2wObservation *o) {
     o->last_result = r->last_result;
     o->at_station = r->pose.x == w->maze.station.x && r->pose.y == w->maze.station.y;
     o->round = w->round;
+    o->battery = r->energy.battery;
 }
 
 /* ---- rounds ------------------------------------------------------------ */
@@ -218,6 +248,8 @@ void s2w_world_step(S2wWorld *w, const S2wAction *actions, S2wResult *results) {
             result[i] = S2W_RESULT_NONE;
         } else if (a < S2W_FORWARD || a > S2W_STOP) {
             result[i] = S2W_RESULT_INVALID;
+        } else if (!s2w_world_has_power(w, i)) {
+            result[i] = S2W_RESULT_NO_ENERGY;
         } else if (r->motion != S2W_IDLE) {
             result[i] = S2W_RESULT_BUSY;
         } else if (a == S2W_TURN_LEFT || a == S2W_TURN_RIGHT) {
@@ -265,7 +297,7 @@ void s2w_world_step(S2wWorld *w, const S2wAction *actions, S2wResult *results) {
             w->priority = (w->priority + 1) % w->robot_count;
     }
 
-    /* 3. Start the accepted motions. */
+    /* 3. Start the accepted motions, and charge for them. */
     for (int i = 0; i < w->robot_count; i++) {
         S2wRobot *r = &w->robot[i];
 
@@ -273,12 +305,14 @@ void s2w_world_step(S2wWorld *w, const S2wAction *actions, S2wResult *results) {
             r->motion = S2W_MOVING;
             r->rounds_left = w->config.move_rounds;
             r->target = wanted[i];
+            s2w_world_draw(w, i, S2W_USE_MOTOR, w->config.energy.per_move);
         } else if (result[i] == S2W_RESULT_OK) {
             r->motion = S2W_TURNING;
             r->rounds_left = w->config.turn_rounds;
             r->target = r->pose;
             r->target.dir = actions[i] == S2W_TURN_LEFT ? s2w_dir_left(r->pose.dir)
                                                         : s2w_dir_right(r->pose.dir);
+            s2w_world_draw(w, i, S2W_USE_MOTOR, w->config.energy.per_turn);
         } else if (result[i] == S2W_RESULT_BUMPED) {
             r->bumps++;
         }
@@ -296,6 +330,8 @@ void s2w_world_step(S2wWorld *w, const S2wAction *actions, S2wResult *results) {
             continue;
         if (r->motion == S2W_MOVING)
             r->moves++;
+        else
+            r->turns++;
         r->pose = r->target;
         r->motion = S2W_IDLE;
         if (r->finished_round < 0 && r->pose.x == w->maze.station.x &&
@@ -325,9 +361,12 @@ uint64_t s2w_world_digest(const S2wWorld *w) {
 
     for (int i = 0; i < w->robot_count; i++) {
         const S2wRobot *r = &w->robot[i];
-        int64_t fields[12] = {r->pose.x,      r->pose.y,       r->pose.dir,    r->motion,
-                              r->rounds_left, r->target.x,     r->target.y,    r->target.dir,
-                              r->last_result, r->finished_round, r->moves,     r->bumps};
+        int64_t fields[18] = {r->pose.x,          r->pose.y,         r->pose.dir,
+                              r->motion,          r->rounds_left,    r->target.x,
+                              r->target.y,        r->target.dir,     r->last_result,
+                              r->finished_round,  r->moves,          r->bumps,
+                              r->turns,           r->energy.battery, r->energy.cpu,
+                              r->energy.motor,    r->energy.sensors, r->energy.empty_round};
         const unsigned char *bytes = (const unsigned char *)fields;
 
         for (size_t b = 0; b < sizeof fields; b++)

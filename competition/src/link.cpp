@@ -103,17 +103,22 @@ static size_t fitted(int n, size_t size) {
 }
 
 size_t s2w_link_format_info(const S2wLinkInfo *i, char *out, size_t size) {
-    int n = snprintf(out, size, "I %d %d %d %d %d %d %d %" PRIu64 "\n", S2W_LINK_VERSION,
-                     i->cell_mm, i->width, i->height, i->move_rounds, i->turn_rounds, i->range_mm,
-                     i->ticks_per_round);
+    const S2wEnergyConfig *e = &i->energy;
+    int n = snprintf(out, size,
+                     "I %d %d %d %d %d %d %d %" PRIu64 " %" PRId64 " %" PRId64 " %" PRId64
+                     " %" PRId64 " %" PRId64 "\n",
+                     S2W_LINK_VERSION, i->cell_mm, i->width, i->height, i->move_rounds,
+                     i->turn_rounds, i->range_mm, i->ticks_per_round, e->battery,
+                     e->per_instruction, e->per_move, e->per_turn, e->per_reading);
 
     return fitted(n, size);
 }
 
 size_t s2w_link_format_status(const S2wLinkStatus *s, char *out, size_t size) {
-    int n = snprintf(out, size, "R %" PRIu32 " %d %d %" PRIu32 " %d %" PRIu32 " %d", s->round,
-                     (int)s->motion, s->at_station ? 1 : 0, s->move_seq, s->move_result,
-                     s->ability_seq, s->ability_result);
+    int n = snprintf(out, size,
+                     "R %" PRIu32 " %d %d %" PRId64 " %" PRIu64 " %" PRIu32 " %d %" PRIu32 " %d",
+                     s->round, (int)s->motion, s->at_station ? 1 : 0, s->battery, s->instructions,
+                     s->move_seq, s->move_result, s->ability_seq, s->ability_result);
     size_t len = fitted(n, size);
 
     if (len == 0)

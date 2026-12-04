@@ -6,6 +6,10 @@ With the same QEMU build, flash image, seed, shift, sequence of budgets and
 sequence of UART1 inputs, every report is identical: virtual time, instructions
 executed, reset count, UART1 output and console output.
 
+The same holds for whole matches: with the same firmware, settings and seed,
+every round's report from every robot, every battery level and the final world
+are identical, whether the robots of a round run at once or one after another.
+
 This is an **observation from testing on one machine** (x86-64, 8 threads,
 NixOS), not a proof.
 
@@ -20,6 +24,11 @@ NixOS), not a proof.
 | `output_flood_is_bounded_and_reproducible` | truncated output |
 | `hardware_rng_follows_the_seed` | `esp_random()` values |
 | `instruction_count_matches_independent_plugin` | reported count equals a TCG plugin's count exactly |
+| `emulators_running_at_once_do_not_affect_each_other` | two guests running together, waited for in alternating order, against one alone |
+| `firmware_match_is_reproducible` | a one-robot match, twice |
+| `two_robot_matches_are_the_same_run_at_once_or_in_turn` | a two-robot race run in turn, then twice at once: both robots' reports, batteries and the world |
+| `an_opponent_affects_a_robot_only_through_the_world` | a robot's rounds against an opponent that burns its whole budget and against one that idles |
+| `each_robot_gets_its_own_random_numbers` | each robot's `esp_random()` across repeats, slots and seeds |
 
 ## The race that single test runs missed
 
@@ -40,6 +49,19 @@ repeatedly and compared with a first run:
 A race like this is more likely on a loaded machine, which is why the tool runs
 many emulators at once.
 
+## Two robots at once
+
+`tests/stress/match_stress.cpp` plays one two-robot match (the explorer
+against the wall follower, 9 × 9, no loops) many times, several matches at
+once, and compares each with a reference played with the robots in turn.
+Each match runs two QEMU processes at once, so 8 matches at once keep 16
+busy on the 8-thread test machine.
+
+| Seed | Matches at once | Rounds per match | Matches that differed |
+|---|---|---|---|
+| 2 | 8 | 353 | 0 of 400 |
+| 7 | 12 | 580 | 0 of 200 |
+
 ## What this does not establish
 
 * Zero failures in 1200 runs still allows a failure rate of up to about 0.25% at
@@ -52,7 +74,8 @@ many emulators at once.
 * DMA, crypto accelerators and TWAI were never exercised.
 * The wait added before flash cache refills is a precaution; no failure was
   provoked without it.
-* Two guests in one match do not exist yet (Milestone 4).
+* Matches were stressed with one pair of firmware. A firmware that does more
+  in each round, or reboots, has only been repeated in the ordinary tests.
 
 ## If a divergence appears later
 

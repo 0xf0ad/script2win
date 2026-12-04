@@ -68,6 +68,7 @@ projects=(
     "$ROOT/firmware/examples/wall_follower"
     "$ROOT/firmware/examples/explorer"
     "$ROOT/firmware/tests/sdk_check"
+    "$ROOT/firmware/tests/hog"
 )
 if (( $# )); then
     projects=()

@@ -109,6 +109,17 @@ S2wEmu *s2w_emu_open(const S2wEmuConfig *config, char *error, size_t error_size)
 int s2w_emu_run(S2wEmu *emu, uint64_t ticks, const char *input, size_t input_len,
                 S2wRound *round);
 
+/*
+ * s2w_emu_run() in two halves, so that several emulators can run at once:
+ * s2w_emu_start() sends the grant and returns without waiting, the guest runs
+ * in its own process, and s2w_emu_finish() waits for its report. Every guest
+ * gets exactly the result s2w_emu_run() would give it, whatever the others
+ * do and in whatever order they are finished. Between the two calls the
+ * emulator accepts only s2w_emu_finish() and s2w_emu_close().
+ */
+int s2w_emu_start(S2wEmu *emu, uint64_t ticks, const char *input, size_t input_len);
+int s2w_emu_finish(S2wEmu *emu, S2wRound *round);
+
 /* Hard reset: a fresh chip with the same flash contents. */
 int s2w_emu_power_cycle(S2wEmu *emu);
 

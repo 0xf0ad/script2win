@@ -79,8 +79,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 The QEMU build downloads about 200 MB of source and takes several minutes.
-`build-firmware.sh` builds the probe, the two example robots and the SDK test
-firmware; give it names or paths to build just those. With CMake older than
+`build-firmware.sh` builds the probe, the two example robots and the two test
+firmware (`sdk_check` and `hog`); give it names or paths to build just those. With CMake older than
 3.20, run `ctest` from inside `build` instead.
 
 CMake looks for esptool in the active ESP-IDF environment, in ESP-IDF's usual
@@ -98,6 +98,12 @@ To watch firmware solve a maze:
 ./build/competition/s2w-match --elf firmware/examples/explorer/build/explorer.elf --seed 7
 ```
 
+Two robots racing, with the settings from a file:
+
+```bash
+./build/competition/s2w-match --config configs/default.toml --elf firmware/examples/explorer/build/explorer.elf --elf firmware/examples/wall_follower/build/wall_follower.elf --seed 2
+```
+
 The same with the native agent, without the emulator:
 
 ```bash
@@ -108,6 +114,12 @@ Optional: measure how often identical runs diverge (slow; loads every core):
 
 ```bash
 ./build/tests/determinism_stress 200 24 600
+```
+
+The same for whole two-robot matches, 8 at a time:
+
+```bash
+./build/tests/match_stress 400 8
 ```
 
 ## The sandbox
@@ -147,7 +159,7 @@ and run it again.
 December 2026, x86-64. Each was built from scratch with the package list above
 and its own compiler, CMake and Python, then ran the full test suite with its
 own bubblewrap. All 20 tests passed on each, including the sandbox test.
-That was before Milestones 2 and 3; their tests have run on NixOS only.
+That was before Milestones 2 to 4; their tests have run on NixOS only.
 
 | Distribution | C library | Compiler | CMake | Python |
 |---|---|---|---|---|

@@ -272,12 +272,16 @@ S2wAction s2w_explorer_act(void *state, const S2wObservation *o) {
 
 bool s2w_run(S2wWorld *w, const S2wController *controllers, void *const *states,
              uint32_t max_rounds) {
-    while (!s2w_world_all_finished(w) && w->round < max_rounds) {
+    while (!s2w_world_over(w) && w->round < max_rounds) {
         S2wAction actions[S2W_MAX_ROBOTS];
 
         for (int i = 0; i < w->robot_count; i++) {
             S2wObservation o;
 
+            /* Arrived or out of energy: its controller is not asked again. */
+            actions[i] = S2W_STOP;
+            if (!s2w_world_racing(w, i) || !s2w_world_has_power(w, i))
+                continue;
             s2w_world_observe(w, i, &o);
             actions[i] = controllers[i](states[i], &o);
         }
