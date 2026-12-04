@@ -1,0 +1,338 @@
+/*
+ * Robots, movement, collisions and sensors.
+ *
+ * Grid model: a robot is always in one cell, facing one of four directions.
+ * A move takes config.move_rounds rounds; the robot's pose changes when it
+ * ends. While moving, a robot occupies both the cell it left and the one it is
+ * entering, so two robots can never share or swap cells.
+ */
+#include "s2w/sim/world.h"
+
+#include <stdio.h>
+#include <string.h>
+
+void s2w_world_config_init(S2wWorldConfig *c) {
+    c->maze.width = 15;
+    c->maze.height = 15;
+    c->maze.seed = 1;
+    c->maze.loop_percent = 10;
+    c->maze.start_percent = 100;
+    c->robot_count = 2;
+    c->cell_mm = 200;
+    c->move_rounds = 4;  /* about 0.2 s per cell at 51.2 ms per round */
+    c->turn_rounds = 2;
+    c->distance_range_mm = 2000;
+    c->distance_noise_mm = 10;
+    c->radar_range_mm = 0;
+    c->radar_noise_mm = 50;
+}
+
+static void report(char *error, size_t error_size, const char *message) {
+    snprintf(error, error_size, "%s", message);
+}
+
+static void reset_robot(S2wWorld *w, int i, S2wPose pose) {
+    S2wRobot *r = &w->robot[i];
+
+    r->pose = pose;
+    r->motion = S2W_IDLE;
+    r->rounds_left = 0;
+    r->target = pose;
+    r->last_result = S2W_RESULT_NONE;
+    r->finished_round = -1;
+    r->moves = 0;
+    r->bumps = 0;
+    /* The same stream for every robot: equal readings get equal noise. */
+    s2w_rng_seed(&r->sensor_rng, w->config.maze.seed, S2W_STREAM_SENSORS);
+}
+
+int s2w_world_init(S2wWorld *w, const S2wWorldConfig *c, char *error, size_t error_size) {
+    if (c->robot_count < 1 || c->robot_count > S2W_MAX_ROBOTS) {
+        report(error, error_size, "robot_count must be 1 or 2");
+        return -1;
+    }
+    if (c->cell_mm < 10 || c->cell_mm > 10000) {
+        report(error, error_size, "cell_mm must be between 10 and 10000");
+        return -1;
+    }
+    if (c->move_rounds < 1 || c->turn_rounds < 1 || c->move_rounds > 100000 ||
+        c->turn_rounds > 100000) {
+        report(error, error_size, "move_rounds and turn_rounds must be between 1 and 100000");
+        return -1;
+    }
+    if (c->distance_range_mm < 1 || c->distance_noise_mm < 0 || c->radar_range_mm < 0 ||
+        c->radar_noise_mm < 0) {
+        report(error, error_size, "sensor ranges and noise must not be negative");
+        return -1;
+    }
+    w->config = *c;
+    if (s2w_maze_generate(&w->maze, &c->maze, error, error_size) != 0)
+        return -1;
+    w->robot_count = c->robot_count;
+    w->round = 0;
+    {
+        S2wRng coin;
+
+        s2w_rng_seed(&coin, c->maze.seed, S2W_STREAM_RULES);
+        w->priority = (int)s2w_rng_below(&coin, 2) % c->robot_count;
+    }
+    for (int i = 0; i < c->robot_count; i++)
+        reset_robot(w, i, w->maze.start[i]);
+    return 0;
+}
+
+/* True if robot `r` is in, or entering, cell (x, y). */
+static bool occupies(const S2wRobot *r, int x, int y) {
+    if (r->pose.x == x && r->pose.y == y)
+        return true;
+    return r->motion == S2W_MOVING && r->target.x == x && r->target.y == y;
+}
+
+static bool is_station(const S2wWorld *w, int x, int y) {
+    return x == w->maze.station.x && y == w->maze.station.y;
+}
+
+/*
+ * True if a robot other than `self` blocks cell (x, y). The station is a
+ * docking bay: it holds any number of robots, and robots in it block neither
+ * movement nor sensors. Otherwise two robots arriving together would block
+ * each other forever instead of tying.
+ */
+static bool taken_by_other(const S2wWorld *w, int self, int x, int y) {
+    if (is_station(w, x, y))
+        return false;
+    for (int j = 0; j < w->robot_count; j++)
+        if (j != self && occupies(&w->robot[j], x, y))
+            return true;
+    return false;
+}
+
+bool s2w_world_place(S2wWorld *w, int robot, S2wPose pose) {
+    if (robot < 0 || robot >= w->robot_count || !s2w_maze_contains(&w->maze, pose.x, pose.y))
+        return false;
+    if (taken_by_other(w, robot, pose.x, pose.y))
+        return false;
+    pose.dir &= 3;
+    reset_robot(w, robot, pose);
+    return true;
+}
+
+/* ---- sensors ----------------------------------------------------------- */
+
+/* Floor of the square root, in integers only. */
+static uint64_t isqrt(uint64_t v) {
+    uint64_t root = 0;
+    uint64_t bit = 1ull << 62;
+
+    while (bit > v)
+        bit >>= 2;
+    while (bit != 0) {
+        if (v >= root + bit) {
+            v -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+/*
+ * Distance from the robot's cell centre to the first wall, or to the near side
+ * of a cell holding another robot, along `dir`; S2W_NO_READING beyond range.
+ */
+static int32_t measure(const S2wWorld *w, int robot, int dir) {
+    const S2wRobot *r = &w->robot[robot];
+    int64_t mm = w->config.cell_mm / 2;
+    int x = r->pose.x;
+    int y = r->pose.y;
+
+    while (s2w_maze_is_open(&w->maze, x, y, dir)) {
+        x += s2w_dir_dx(dir);
+        y += s2w_dir_dy(dir);
+        if (taken_by_other(w, robot, x, y))
+            break;
+        mm += w->config.cell_mm;
+        if (mm > w->config.distance_range_mm)
+            return S2W_NO_READING;
+    }
+    return mm > w->config.distance_range_mm ? S2W_NO_READING : (int32_t)mm;
+}
+
+/* Adds noise to a reading. Draws even for S2W_NO_READING, so draws stay in step. */
+static int32_t noisy(S2wRng *rng, int32_t value, int32_t amplitude) {
+    int32_t noise = s2w_rng_noise(rng, amplitude);
+
+    if (value == S2W_NO_READING)
+        return value;
+    value += noise;
+    return value < 0 ? 0 : value;
+}
+
+void s2w_world_sense(S2wWorld *w, int robot, S2wSensors *s) {
+    S2wRobot *r = &w->robot[robot];
+    const S2wWorldConfig *c = &w->config;
+    int64_t dx = (int64_t)(r->pose.x - w->maze.station.x) * c->cell_mm;
+    int64_t dy = (int64_t)(r->pose.y - w->maze.station.y) * c->cell_mm;
+    int32_t radar = (int32_t)isqrt((uint64_t)(dx * dx + dy * dy));
+
+    if (c->radar_range_mm > 0 && radar > c->radar_range_mm)
+        radar = S2W_NO_READING;
+    /* Fixed order: front, right, back, left, radar. */
+    s->front_mm = noisy(&r->sensor_rng, measure(w, robot, r->pose.dir), c->distance_noise_mm);
+    s->right_mm = noisy(&r->sensor_rng, measure(w, robot, s2w_dir_right(r->pose.dir)),
+                        c->distance_noise_mm);
+    s->back_mm = noisy(&r->sensor_rng, measure(w, robot, s2w_dir_opposite(r->pose.dir)),
+                       c->distance_noise_mm);
+    s->left_mm = noisy(&r->sensor_rng, measure(w, robot, s2w_dir_left(r->pose.dir)),
+                       c->distance_noise_mm);
+    s->radar_mm = noisy(&r->sensor_rng, radar, c->radar_noise_mm);
+}
+
+void s2w_world_observe(S2wWorld *w, int robot, S2wObservation *o) {
+    const S2wRobot *r = &w->robot[robot];
+
+    s2w_world_sense(w, robot, &o->sensors);
+    o->motion = r->motion;
+    o->last_result = r->last_result;
+    o->at_station = r->pose.x == w->maze.station.x && r->pose.y == w->maze.station.y;
+    o->round = w->round;
+}
+
+/* ---- rounds ------------------------------------------------------------ */
+
+void s2w_world_step(S2wWorld *w, const S2wAction *actions, S2wResult *results) {
+    S2wResult result[S2W_MAX_ROBOTS];
+    S2wPose wanted[S2W_MAX_ROBOTS];
+    bool wants_cell[S2W_MAX_ROBOTS];
+    bool granted[S2W_MAX_ROBOTS];
+
+    /* 1. What each robot tries, judged on the state at the start of the round. */
+    for (int i = 0; i < w->robot_count; i++) {
+        const S2wRobot *r = &w->robot[i];
+        S2wAction a = actions[i];
+
+        wants_cell[i] = false;
+        if (a == S2W_STOP) {
+            result[i] = S2W_RESULT_NONE;
+        } else if (a < S2W_FORWARD || a > S2W_STOP) {
+            result[i] = S2W_RESULT_INVALID;
+        } else if (r->motion != S2W_IDLE) {
+            result[i] = S2W_RESULT_BUSY;
+        } else if (a == S2W_TURN_LEFT || a == S2W_TURN_RIGHT) {
+            result[i] = S2W_RESULT_OK;
+        } else {
+            int dir = a == S2W_FORWARD ? r->pose.dir : s2w_dir_opposite(r->pose.dir);
+
+            if (!s2w_maze_is_open(&w->maze, r->pose.x, r->pose.y, dir)) {
+                result[i] = S2W_RESULT_BUMPED;
+            } else {
+                wanted[i] = r->pose;
+                wanted[i].x += s2w_dir_dx(dir);
+                wanted[i].y += s2w_dir_dy(dir);
+                wants_cell[i] = true;
+                result[i] = S2W_RESULT_OK;
+            }
+        }
+    }
+
+    /*
+     * 2. A cell is granted only if no robot is in or entering it. If two robots
+     * ask for the same free cell, the priority robot gets it and the priority
+     * passes on, so contests alternate. The station is always granted.
+     * Decided for everyone before anything moves.
+     */
+    {
+        bool contested = false;
+
+        for (int i = 0; i < w->robot_count; i++) {
+            granted[i] = wants_cell[i] && !taken_by_other(w, i, wanted[i].x, wanted[i].y);
+            if (granted[i] && is_station(w, wanted[i].x, wanted[i].y))
+                continue;
+            for (int j = 0; j < w->robot_count && granted[i]; j++)
+                if (j != i && wants_cell[j] && wanted[j].x == wanted[i].x &&
+                    wanted[j].y == wanted[i].y &&
+                    !taken_by_other(w, j, wanted[j].x, wanted[j].y)) {
+                    contested = true;
+                    if (i != w->priority)
+                        granted[i] = false;
+                }
+            if (wants_cell[i] && !granted[i])
+                result[i] = S2W_RESULT_BLOCKED;
+        }
+        if (contested)
+            w->priority = (w->priority + 1) % w->robot_count;
+    }
+
+    /* 3. Start the accepted motions. */
+    for (int i = 0; i < w->robot_count; i++) {
+        S2wRobot *r = &w->robot[i];
+
+        if (granted[i]) {
+            r->motion = S2W_MOVING;
+            r->rounds_left = w->config.move_rounds;
+            r->target = wanted[i];
+        } else if (result[i] == S2W_RESULT_OK) {
+            r->motion = S2W_TURNING;
+            r->rounds_left = w->config.turn_rounds;
+            r->target = r->pose;
+            r->target.dir = actions[i] == S2W_TURN_LEFT ? s2w_dir_left(r->pose.dir)
+                                                        : s2w_dir_right(r->pose.dir);
+        } else if (result[i] == S2W_RESULT_BUMPED) {
+            r->bumps++;
+        }
+        if (result[i] != S2W_RESULT_NONE && result[i] != S2W_RESULT_BUSY)
+            r->last_result = result[i];
+        if (results != NULL)
+            results[i] = result[i];
+    }
+
+    /* 4. Every motion advances one round; those that end put the robot in place. */
+    for (int i = 0; i < w->robot_count; i++) {
+        S2wRobot *r = &w->robot[i];
+
+        if (r->motion == S2W_IDLE || --r->rounds_left > 0)
+            continue;
+        if (r->motion == S2W_MOVING)
+            r->moves++;
+        r->pose = r->target;
+        r->motion = S2W_IDLE;
+        if (r->finished_round < 0 && r->pose.x == w->maze.station.x &&
+            r->pose.y == w->maze.station.y)
+            r->finished_round = (int64_t)w->round + 1;
+    }
+    w->round++;
+}
+
+bool s2w_world_all_finished(const S2wWorld *w) {
+    for (int i = 0; i < w->robot_count; i++)
+        if (w->robot[i].finished_round < 0)
+            return false;
+    return true;
+}
+
+void s2w_world_render(const S2wWorld *w, std::vector<char> *out) {
+    S2wPose poses[S2W_MAX_ROBOTS];
+
+    for (int i = 0; i < w->robot_count; i++)
+        poses[i] = w->robot[i].pose;
+    s2w_maze_render(&w->maze, poses, w->robot_count, out);
+}
+
+uint64_t s2w_world_digest(const S2wWorld *w) {
+    uint64_t hash = s2w_maze_digest(&w->maze);
+
+    for (int i = 0; i < w->robot_count; i++) {
+        const S2wRobot *r = &w->robot[i];
+        int64_t fields[12] = {r->pose.x,      r->pose.y,       r->pose.dir,    r->motion,
+                              r->rounds_left, r->target.x,     r->target.y,    r->target.dir,
+                              r->last_result, r->finished_round, r->moves,     r->bumps};
+        const unsigned char *bytes = (const unsigned char *)fields;
+
+        for (size_t b = 0; b < sizeof fields; b++)
+            hash = (hash ^ bytes[b]) * 1099511628211ull;
+    }
+    hash = (hash ^ (uint64_t)w->priority) * 1099511628211ull;
+    return (hash ^ w->round) * 1099511628211ull;
+}

@@ -1,7 +1,66 @@
-# Architecture (Milestone 1)
+# Architecture
 
 ```
- s2w-emu / tests                         qemu-system-riscv32 (patched)
+ robot firmware (ESP32-C3)        competition/: S2wMatch            simulator/
+ ┌────────────────────────┐ UART1 ┌────────────────────────┐       ┌──────────────┐
+ │ participant code       │ lines │ per robot:             │ step  │ S2wWorld     │
+ │ SDK (firmware/sdk)     │◄─────►│   S2wEmu + link reader │──────►│ maze, robots │
+ │ ESP-IDF, FreeRTOS      │       │ rounds, boot, verdicts │ sense │ sensors      │
+ └────────────────────────┘       └────────────────────────┘       └──────────────┘
+   patched QEMU, one process          emulator/runner: S2wEmu
+   per robot, bubblewrap + seccomp    (grant / report socket)
+```
+
+Three layers, each usable without the one above it:
+
+* **Emulator** (`emulator/`): runs one firmware for an exact number of
+  instruction slots and carries bytes in and out of its UART1. Knows nothing
+  about mazes. Described below.
+* **World simulator** (`simulator/`, see [simulator.md](simulator.md)): the
+  maze, the robots and the rules. Knows nothing about QEMU.
+* **Competition** (`competition/`): the only code that knows both. `S2wMatch`
+  gives each robot its own emulator, translates between the UART1 text protocol
+  and the world, and plays the rounds. `s2w-match` is its command line.
+
+Firmware sees only the SDK, `robot.h`; [firmware-sdk.md](firmware-sdk.md) is
+the participant's guide and defines the protocol.
+
+## A match
+
+1. **Setup.** Build the world from the seed; power on one emulator per robot.
+2. **Boot.** Every emulator runs `boot_ticks` (4,000,000) with no input.
+   ESP-IDF starts, and the SDK sends `HELLO`. The world does not move.
+3. **Rounds.** For each robot that has not yet arrived, in robot order:
+   * send its lines for this round: an `I` line after a `HELLO`, then the `R`
+     line (status, and readings if it sent `SENSE` last round);
+   * run exactly `round_ticks` (100,000);
+   * read the requests it wrote.
+
+   Then one `s2w_world_step()` applies every robot's movement together.
+   Readings asked for in this round are taken after the step, when the next
+   round's lines are formatted.
+4. **End.** The match ends when every robot has reached the station or after
+   `max_rounds`.
+
+Robots run one after another on the host. Each emulator is deterministic on
+its own and the world only sees their requests, so the order cannot change the
+result; it only costs host time.
+
+An emulator failure (QEMU died or hung) ends the match with
+`S2W_MATCH_FAILED`: the match is void, never scored.
+
+## Matching the native agents
+
+The example firmware `explorer` and `wall_follower` are C ports of the
+simulator's native agents. In the same world they take exactly the same path,
+one round later, because the firmware's first readings arrive in round 2. The
+tests check this cell by cell. That shows the readings, the movements and their
+verdicts all cross the emulator boundary unchanged.
+
+## The emulator (Milestone 1)
+
+```
+ s2w-emu / S2wMatch                      qemu-system-riscv32 (patched)
  ┌───────────────────┐   socket pair    ┌──────────────────────────────┐
  │ S2wEmu            │◄────────────────►│ lockstep controller          │
  │ s2w_emu_run()     │  grant / report  │   virtual-clock stop timer   │
@@ -11,11 +70,7 @@
                                            bubblewrap + seccomp
 ```
 
-The future world simulator will use the emulator library
-(`emulator/runner/include/s2w/emu/emulator.h`) or a native test agent, and will
-know nothing about QEMU. The emulator layer knows nothing about mazes.
-
-## The budget
+### The budget
 
 The unit of budget is the **tick**: one instruction slot, equal to 2^shift ns of
 virtual time.
@@ -30,7 +85,7 @@ virtual time.
 Tasks, interrupt handlers and the FreeRTOS tick all run on the one emulated core
 and therefore draw from the same N slots. Creating more tasks buys no extra work.
 
-### Round duration
+#### Round duration
 
 The brief suggested `round_duration_ms = 50` with
 `instruction_budget_per_round = 100000`. QEMU only offers 2^N ns per
@@ -40,10 +95,10 @@ from the budget and shift, not set separately.
 
 At about 2 million instructions per second this is far slower than a real
 ESP32-C3. That is a competition rule, not a hardware model. Booting ESP-IDF takes
-about 2.1 million ticks (21 rounds at the default), so Milestone 3 should treat
-boot as free setup that happens before round 1.
+about 2 million ticks (20 rounds at the default), so a match gives every robot a
+separate boot phase before round 1.
 
-## Lockstep protocol
+### Lockstep protocol
 
 Defined in one header, `emulator/qemu/overlay/include/hw/misc/s2w_arena_wire.h`,
 used by both sides.
@@ -65,7 +120,7 @@ Consequences for firmware:
   round is discarded and counted.
 * UART0 is the normal ESP-IDF console. UART1 is reserved for the robot link.
 
-## Reset
+### Reset
 
 * **Guest reboot** (`esp_restart`, panic, watchdog): handled inside QEMU. The
   report counts it. Virtual time keeps running; reboot costs the robot ticks.
@@ -74,7 +129,7 @@ Consequences for firmware:
 * Flash writes last as long as the `S2wEmu` handle. Every new one copies the
   pristine image, so firmware cannot carry knowledge into the next match.
 
-## Errors
+### Errors
 
 Library calls return `S2W_EMU_OK` or an error code, and `s2w_emu_error()` gives
 the message:
@@ -83,13 +138,13 @@ the message:
 * `S2W_EMU_FAILED`: QEMU is missing, died or hung, and has been stopped. A match
   hit by this must be voided, never scored.
 
-## Firmware images
+### Firmware images
 
 A participant supplies an application ELF. The host converts it with `esptool`
 and merges it with the platform's bootloader and partition table (ESP-IDF's
 default single-app layout, app at most 1 MB, 4 MB flash).
 
-## Isolation
+### Isolation
 
 What the guest can touch is limited to the emulated machine: no network device is
 created, semihosting is off (tested), and both UARTs are in-memory buffers.
@@ -102,7 +157,7 @@ In case a device model has a bug, the QEMU process is also confined:
   private work directory. Where bubblewrap cannot work, `s2w-emu` refuses to
   run unless told `--no-sandbox`.
 
-## Why patch QEMU
+### Why patch QEMU
 
 | Alternative | Why not |
 |---|---|
@@ -119,7 +174,7 @@ whatever licence the rest of this repository uses.
 
 ## Code style
 
-Host code (library, `s2w-emu`, tests) is C++ written in a C style: plain structs
+Host code (libraries, tools, tests) is C++ written in a C style: plain structs
 and functions with an `s2w_` prefix, the C and POSIX libraries, and return codes.
 It is compiled as C++11 with `-fno-exceptions -fno-rtti`.
 

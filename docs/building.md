@@ -78,12 +78,31 @@ cmake -B build && cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The QEMU build downloads about 200 MB of source and takes several minutes. With
-CMake older than 3.20, run `ctest` from inside `build` instead.
+The QEMU build downloads about 200 MB of source and takes several minutes.
+`build-firmware.sh` builds the probe, the two example robots and the SDK test
+firmware; give it names or paths to build just those. With CMake older than
+3.20, run `ctest` from inside `build` instead.
 
 CMake looks for esptool in the active ESP-IDF environment, in ESP-IDF's usual
 install locations, then in `python3`. To choose one, add
 `-DS2W_ESPTOOL_PYTHON=/path/to/python` to the first `cmake` command.
+
+`ctest` runs three suites: the simulator tests (seconds, no emulator), the
+emulator tests and the match tests (real firmware driving robots). All of them
+take under a minute on 6 cores. Match tests whose firmware has not been built
+are reported as skipped.
+
+To watch firmware solve a maze:
+
+```bash
+./build/competition/s2w-match --elf firmware/examples/explorer/build/explorer.elf --seed 7
+```
+
+The same with the native agent, without the emulator:
+
+```bash
+./build/simulator/s2w-sim --seed 7 --size 11x9 --robots 2
+```
 
 Optional: measure how often identical runs diverge (slow; loads every core):
 
@@ -104,8 +123,8 @@ bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true && echo works
 
 Where the sandbox does not work:
 
-* `s2w-emu` refuses to run, and says why, unless given `--no-sandbox`. QEMU's
-  own seccomp filter still applies.
+* `s2w-emu` and `s2w-match` refuse to run, and say why, unless given
+  `--no-sandbox`. QEMU's own seccomp filter still applies.
 * The tests run QEMU without it and report the isolation test as skipped.
 
 ## Talking to a firmware by hand
@@ -128,6 +147,7 @@ and run it again.
 December 2026, x86-64. Each was built from scratch with the package list above
 and its own compiler, CMake and Python, then ran the full test suite with its
 own bubblewrap. All 20 tests passed on each, including the sandbox test.
+That was before Milestones 2 and 3; their tests have run on NixOS only.
 
 | Distribution | C library | Compiler | CMake | Python |
 |---|---|---|---|---|

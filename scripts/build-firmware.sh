@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Build the example firmware with ESP-IDF 6.x.
+# Build firmware projects with ESP-IDF 6.x:
+#
+#   scripts/build-firmware.sh                  every project below
+#   scripts/build-firmware.sh explorer         just one (a name or a path)
 #
 # Finds ESP-IDF in this order: an environment that is already set up (after
 # sourcing export.sh), $IDF_ACTIVATE (an EIM activation script),
@@ -59,4 +62,29 @@ case $version in
     *"ESP-IDF v6."*) ;;
     *) echo "warning: this was written for ESP-IDF 6.x; found: ${version:-unknown}" >&2 ;;
 esac
-"$python" "$IDF_PATH/tools/idf.py" -C "$ROOT/firmware/examples/m1_probe" build
+# The probe also supplies the platform bootloader and partition table.
+projects=(
+    "$ROOT/firmware/examples/m1_probe"
+    "$ROOT/firmware/examples/wall_follower"
+    "$ROOT/firmware/examples/explorer"
+    "$ROOT/firmware/tests/sdk_check"
+)
+if (( $# )); then
+    projects=()
+    for name in "$@"; do
+        if [[ -d $name ]]; then
+            projects+=("$(cd -- "$name" && pwd)")
+        elif [[ -d $ROOT/firmware/examples/$name ]]; then
+            projects+=("$ROOT/firmware/examples/$name")
+        elif [[ -d $ROOT/firmware/tests/$name ]]; then
+            projects+=("$ROOT/firmware/tests/$name")
+        else
+            echo "error: no firmware project called $name" >&2
+            exit 1
+        fi
+    done
+fi
+for project in "${projects[@]}"; do
+    echo "== building $project"
+    "$python" "$IDF_PATH/tools/idf.py" -C "$project" build
+done

@@ -77,6 +77,8 @@ if(NOT S2W_ESPTOOL_PYTHON)
 endif()
 
 add_subdirectory(emulator)
+add_subdirectory(simulator)
+add_subdirectory(competition)
 
 include(CTest)
 if(BUILD_TESTING)
