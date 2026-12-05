@@ -17,9 +17,14 @@
  *
  * Everything costs energy from the robot's battery: every instruction the
  * firmware executes (sleeping inside the SDK executes none), every set of
- * readings, every move and turn. When the battery is empty the robot shuts
- * down for the rest of the match. RobotStatus.battery says what is left and
- * MatchInfo the prices.
+ * readings, every move and turn, every ability. When the battery is empty
+ * the robot shuts down for the rest of the match. RobotStatus.battery says
+ * what is left and MatchInfo the prices.
+ *
+ * Four abilities sabotage the other robot (docs/abilities.md): SPEAKER
+ * scrambles its distance sensors, JAMMER misleads its radar, HAMMER slows it
+ * down, HACKER finds out where it is. Each also takes instructions from the
+ * next round's budget and has a cooldown; MatchInfo.abilities has the rules.
  *
  * Typical loop, one decision per round:
  *
@@ -42,7 +47,7 @@
 extern "C" {
 #endif
 
-#define ROBOT_PROTOCOL_VERSION 2
+#define ROBOT_PROTOCOL_VERSION 3
 
 /* A distance sensor that sees nothing within its range. */
 #define SENSOR_NO_READING (-1)
@@ -56,14 +61,16 @@ typedef enum {
     STOP = 4,          /* do nothing this round (the default) */
 } Movement;
 
-/* Sabotage abilities. The host refuses all of them in this version. */
+/* Sabotage abilities; docs/abilities.md has the rules. */
 typedef enum {
     ABILITY_NONE = 0,
-    ABILITY_SPEAKER = 1,
-    ABILITY_JAMMER = 2,
-    ABILITY_HAMMER = 3,
-    ABILITY_HACKER = 4,
+    ABILITY_SPEAKER = 1, /* robots within reach read random distances for a while */
+    ABILITY_JAMMER = 2,  /* other robots' radar reads short, pulled toward this robot */
+    ABILITY_HAMMER = 3,  /* hits a robot in the cell in front: slows it a lot, this one a little */
+    ABILITY_HACKER = 4,  /* the station says where the other robot is: robot_get_hack_report() */
 } Ability;
+
+#define ABILITY_COUNT 5 /* ABILITY_NONE included, so an Ability indexes MatchInfo.abilities */
 
 /* Distances in millimetres, relative to the robot's heading. */
 typedef struct {
@@ -80,16 +87,22 @@ typedef enum {
     MOTION_TURNING = 2,
 } Motion;
 
-/* The host's verdict on a request. Values 0 to 5 match the world simulator. */
+/* The host's verdict on a request. The values match the world simulator's. */
 typedef enum {
-    RESULT_NONE = 0,        /* nothing requested yet, or STOP / ABILITY_NONE */
-    RESULT_OK = 1,          /* accepted */
-    RESULT_BUSY = 2,        /* ignored: still moving or turning */
-    RESULT_BUMPED = 3,      /* refused: a wall is in the way */
-    RESULT_BLOCKED = 4,     /* refused: another robot is in, or entering, that cell */
-    RESULT_INVALID = 5,     /* not a valid request */
-    RESULT_PENDING = 6,     /* sent; the verdict comes at the start of a later round */
-    RESULT_UNAVAILABLE = 7, /* abilities: not part of this version of the game */
+    RESULT_NONE = 0,         /* nothing requested yet, or STOP / ABILITY_NONE */
+    RESULT_OK = 1,           /* accepted: the motion started, the ability worked */
+    RESULT_BUSY = 2,         /* ignored: still moving or turning, or the hammer needs a
+                                robot standing still; a move is ignored in the round
+                                the hammer swings */
+    RESULT_BUMPED = 3,       /* refused: a wall is in the way */
+    RESULT_BLOCKED = 4,      /* refused: another robot is in, or entering, that cell */
+    RESULT_INVALID = 5,      /* not a valid request */
+    RESULT_PENDING = 6,      /* sent; the verdict comes at the start of a later round */
+    RESULT_UNAVAILABLE = 7,  /* abilities: switched off in this match */
+    RESULT_NO_ENERGY = 8,    /* the battery is empty (the robot is off: firmware never sees it) */
+    RESULT_COOLDOWN = 9,     /* abilities: used too recently; see cooldown_rounds */
+    RESULT_MISSED = 10,      /* abilities: used and paid for, but no robot was within reach */
+    RESULT_OUT_OF_RANGE = 11, /* the hacker: the station's signal is out of range */
 } ActionResult;
 
 typedef struct {
@@ -101,6 +114,20 @@ typedef struct {
     int32_t battery;             /* energy left at the start of this round; -1: no limit */
     uint32_t last_instructions;  /* instructions executed in the previous round (0 in round 1) */
 } RobotStatus;
+
+/* One ability's rules. Fields that do not apply to an ability are 0. */
+typedef struct {
+    bool enabled;
+    int32_t energy;          /* charged when used; the jammer: per round it broadcasts in */
+    int32_t instructions;    /* taken from the next round's budget, and charged like the
+                                firmware's own */
+    int32_t cooldown_rounds; /* from one use to the next */
+    int32_t effect_rounds;   /* how long the effect lasts */
+    int32_t range_mm;        /* the speaker's reach, in a straight line */
+    int32_t percent;         /* jammer: its strength, in % of the station's;
+                                hammer: how much longer the victim's motions take */
+    int32_t self_percent;    /* hammer: how much longer this robot's own motions take */
+} AbilityInfo;
 
 /* Fixed facts about the match, sent once when the robot starts. */
 typedef struct {
@@ -117,7 +144,23 @@ typedef struct {
     int32_t energy_per_move;     /* one cell */
     int32_t energy_per_turn;     /* one quarter turn */
     int32_t energy_per_reading;  /* one robot_read_sensors() */
+    AbilityInfo abilities[ABILITY_COUNT]; /* indexed by Ability; [ABILITY_NONE] is unused */
 } MatchInfo;
+
+/*
+ * The station's answer to ABILITY_HACKER: where the other robot was at the
+ * start of the round the answer arrived in, relative to this robot's cell
+ * and heading then (while moving or turning, the cell and heading it is
+ * leaving). A robot that has reached the station is not listed.
+ */
+typedef struct {
+    uint32_t round;  /* the round it arrived in, with the hacker's verdict; 0: none yet */
+    bool found;      /* the other robot is in the maze; the rest is 0 if not */
+    int32_t ahead;   /* cells ahead of this robot; negative: behind */
+    int32_t right;   /* cells to its right; negative: to its left */
+    int32_t heading; /* the other robot's heading relative to this one's: 0 the same way,
+                        1 to its right, 2 the opposite way, 3 to its left */
+} HackReport;
 
 /*
  * Sets up the link and waits for the match to start. Returns in round 1, or,
@@ -133,9 +176,12 @@ SensorData robot_read_sensors(void);
  * the last call counts. */
 void robot_move(Movement movement);
 
-/* Requests an ability. Every ability is refused (RESULT_UNAVAILABLE) until
- * the abilities are added to the game. */
+/* Requests an ability for this round. If called more than once in a round,
+ * the last call counts. The verdict comes at the start of the next round. */
 void robot_use_ability(Ability ability);
+
+/* The latest answer to ABILITY_HACKER, at once. */
+HackReport robot_get_hack_report(void);
 
 /* The status as of the start of the current round, at once. */
 RobotStatus robot_get_status(void);

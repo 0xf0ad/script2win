@@ -15,7 +15,7 @@
 
 #include <vector>
 
-typedef enum { TYPE_INT, TYPE_UNSIGNED, TYPE_U32, TYPE_U64, TYPE_I64 } FieldType;
+typedef enum { TYPE_INT, TYPE_UNSIGNED, TYPE_U32, TYPE_U64, TYPE_I64, TYPE_BOOL } FieldType;
 
 /* One setting: where it lives in S2wMatchConfig and what it may be. */
 typedef struct {
@@ -29,6 +29,7 @@ typedef struct {
 } Field;
 
 #define AT(member) offsetof(S2wMatchConfig, member)
+#define ABILITY(a, member) AT(world.ability[a].member)
 
 static const Field fields[] = {
     {"simulation", "seed", TYPE_U64, AT(seed), 0, UINT64_MAX,
@@ -73,6 +74,47 @@ static const Field fields[] = {
      "one quarter turn, charged when it starts"},
     {"energy", "sensor_energy_per_read", TYPE_I64, AT(world.energy.per_reading), 0, INT32_MAX,
      "one set of readings: four distances and the radar"},
+
+    {"speaker", "enabled", TYPE_BOOL, ABILITY(S2W_SPEAKER, enabled), 0, 1,
+     "scrambles the distance sensors of the robots within reach"},
+    {"speaker", "energy_per_use", TYPE_I64, ABILITY(S2W_SPEAKER, energy), 0, INT32_MAX, ""},
+    {"speaker", "instructions_per_use", TYPE_I64, ABILITY(S2W_SPEAKER, compute), 0, INT32_MAX,
+     "taken from the user's next round, and charged like its own"},
+    {"speaker", "cooldown_rounds", TYPE_INT, ABILITY(S2W_SPEAKER, cooldown), 1, 1000000,
+     "from one use to the next"},
+    {"speaker", "effect_rounds", TYPE_INT, ABILITY(S2W_SPEAKER, rounds), 0, 1000000,
+     "how long the readings stay scrambled"},
+    {"speaker", "range_mm", TYPE_INT, ABILITY(S2W_SPEAKER, range_mm), 0, INT32_MAX,
+     "its reach, in a straight line, through walls"},
+
+    {"jammer", "enabled", TYPE_BOOL, ABILITY(S2W_JAMMER, enabled), 0, 1,
+     "a signal stronger than the station's: other robots' radar reads short"},
+    {"jammer", "energy_per_round", TYPE_I64, ABILITY(S2W_JAMMER, energy), 0, INT32_MAX,
+     "drawn in every round it broadcasts in"},
+    {"jammer", "instructions_per_use", TYPE_I64, ABILITY(S2W_JAMMER, compute), 0, INT32_MAX, ""},
+    {"jammer", "cooldown_rounds", TYPE_INT, ABILITY(S2W_JAMMER, cooldown), 1, 1000000, ""},
+    {"jammer", "effect_rounds", TYPE_INT, ABILITY(S2W_JAMMER, rounds), 0, 1000000,
+     "how long it broadcasts"},
+    {"jammer", "signal_percent", TYPE_INT, ABILITY(S2W_JAMMER, percent), 0, 100000,
+     "its strength, in percent of the station's"},
+
+    {"hammer", "enabled", TYPE_BOOL, ABILITY(S2W_HAMMER, enabled), 0, 1,
+     "hits a robot in the cell in front; the user must stand still"},
+    {"hammer", "energy_per_use", TYPE_I64, ABILITY(S2W_HAMMER, energy), 0, INT32_MAX, ""},
+    {"hammer", "instructions_per_use", TYPE_I64, ABILITY(S2W_HAMMER, compute), 0, INT32_MAX, ""},
+    {"hammer", "cooldown_rounds", TYPE_INT, ABILITY(S2W_HAMMER, cooldown), 1, 1000000, ""},
+    {"hammer", "effect_rounds", TYPE_INT, ABILITY(S2W_HAMMER, rounds), 0, 1000000,
+     "how long both robots stay slowed"},
+    {"hammer", "victim_slowdown_percent", TYPE_INT, ABILITY(S2W_HAMMER, percent), 0, 100000,
+     "how much longer the victim's moves and turns take"},
+    {"hammer", "user_slowdown_percent", TYPE_INT, ABILITY(S2W_HAMMER, self_percent), 0, 100000,
+     "how much longer the user's own take: the hammer is heavy"},
+
+    {"hacker", "enabled", TYPE_BOOL, ABILITY(S2W_HACKER, enabled), 0, 1,
+     "asks the station where the other robot is"},
+    {"hacker", "energy_per_use", TYPE_I64, ABILITY(S2W_HACKER, energy), 0, INT32_MAX, ""},
+    {"hacker", "instructions_per_use", TYPE_I64, ABILITY(S2W_HACKER, compute), 0, INT32_MAX, ""},
+    {"hacker", "cooldown_rounds", TYPE_INT, ABILITY(S2W_HACKER, cooldown), 1, 1000000, ""},
 };
 
 #define FIELD_COUNT (sizeof fields / sizeof fields[0])
@@ -85,6 +127,7 @@ static uint64_t get(const S2wMatchConfig *c, const Field *f) {
     case TYPE_UNSIGNED: return *(const unsigned *)p;
     case TYPE_U32:      return *(const uint32_t *)p;
     case TYPE_U64:      return *(const uint64_t *)p;
+    case TYPE_BOOL:     return *(const bool *)p ? 1 : 0;
     default:            return (uint64_t)*(const int64_t *)p;
     }
 }
@@ -98,6 +141,7 @@ static void set(S2wMatchConfig *c, const Field *f, uint64_t v) {
     case TYPE_UNSIGNED: *(unsigned *)p = (unsigned)v; break;
     case TYPE_U32:      *(uint32_t *)p = (uint32_t)v; break;
     case TYPE_U64:      *(uint64_t *)p = v;           break;
+    case TYPE_BOOL:     *(bool *)p = v != 0;          break;
     default:            *(int64_t *)p = (int64_t)v;   break;
     }
 }
@@ -210,6 +254,18 @@ static int table_index(const char *table) {
     return -1;
 }
 
+/* TOML's true or false, followed by the end of the name. */
+static int read_bool(Reader *r, const char **pp, const char *end, uint64_t *out) {
+    const char *p = *pp;
+    char word[8];
+
+    if (!read_name(&p, end, word, sizeof word) || (strcmp(word, "true") && strcmp(word, "false")))
+        return problem(r, "true or false is expected here");
+    *out = strcmp(word, "true") == 0;
+    *pp = p;
+    return 0;
+}
+
 /*
  * One line, with `table` the current table ("" before the first header).
  * `table_seen` and `field_seen` are indexed like `fields`.
@@ -264,7 +320,8 @@ static int read_line(Reader *r, const char *p, const char *end, char *table, siz
         return problem(r, "unknown key %s in [%s]", key, table);
     if (field_seen[f - fields])
         return problem(r, "%s is set twice in [%s]", key, table);
-    if (read_number(r, &p, end, &value) != 0)
+    if ((f->type == TYPE_BOOL ? read_bool(r, &p, end, &value)
+                              : read_number(r, &p, end, &value)) != 0)
         return -1;
     if (!at_line_end(p, end))
         return problem(r, "nothing but a comment may follow the value of %s", key);
@@ -331,19 +388,44 @@ int s2w_match_config_load(S2wMatchConfig *config, const char *path, char *error,
 
 /* ---- writing ----------------------------------------------------------- */
 
-void s2w_match_config_write(const S2wMatchConfig *config, FILE *out) {
+static void add(std::vector<char> *out, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+static void add(std::vector<char> *out, const char *fmt, ...) {
+    char line[256];
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (n > 0)
+        out->insert(out->end(), line, line + (n < (int)sizeof line ? n : (int)sizeof line - 1));
+}
+
+void s2w_match_config_format(const S2wMatchConfig *config, std::vector<char> *out) {
     const char *table = "";
 
-    fputs("# script2win match settings (see docs/configuration.md)\n", out);
+    out->clear();
+    add(out, "# script2win match settings (see docs/configuration.md)\n");
     for (size_t i = 0; i < FIELD_COUNT; i++) {
         const Field *f = &fields[i];
 
         if (strcmp(f->table, table) != 0) {
             table = f->table;
-            fprintf(out, "\n[%s]\n", table);
+            add(out, "\n[%s]\n", table);
         }
         if (f->note[0] != '\0')
-            fprintf(out, "# %s\n", f->note);
-        fprintf(out, "%s = %" PRIu64 "\n", f->key, get(config, f));
+            add(out, "# %s\n", f->note);
+        if (f->type == TYPE_BOOL)
+            add(out, "%s = %s\n", f->key, get(config, f) ? "true" : "false");
+        else
+            add(out, "%s = %" PRIu64 "\n", f->key, get(config, f));
     }
+}
+
+void s2w_match_config_write(const S2wMatchConfig *config, FILE *out) {
+    std::vector<char> text;
+
+    s2w_match_config_format(config, &text);
+    fwrite(text.data(), 1, text.size(), out);
 }

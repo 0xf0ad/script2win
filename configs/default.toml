@@ -49,3 +49,51 @@ cpu_energy_per_instruction = 1     # boot included; sleeping costs nothing
 motor_energy_per_move = 50_000     # per cell, when the move starts
 motor_energy_per_turn = 25_000     # per quarter turn, when it starts
 sensor_energy_per_read = 10_000    # four distances and the radar
+
+# The four sabotage abilities (docs/abilities.md). Every one costs energy
+# and instructions: those run on the user's CPU, come out of its next round's
+# budget and are charged like its own. An ability can be used again
+# cooldown_rounds after it was last used; enabled = false switches it off.
+
+[speaker]
+# Scrambles the distance sensors of the robots within reach: for
+# effect_rounds they read random distances.
+enabled = true
+energy_per_use = 500_000
+instructions_per_use = 10_000
+cooldown_rounds = 80
+effect_rounds = 20
+range_mm = 1_000          # in a straight line, through walls
+
+[jammer]
+# Broadcasts a signal stronger than the station's for effect_rounds. Other
+# robots' radar adds the two signals and reads short, the more so the nearer
+# the jammer is. Its own radar is not misled.
+enabled = true
+energy_per_round = 1_000_000 # drawn in every round it broadcasts in
+instructions_per_use = 10_000
+cooldown_rounds = 100
+effect_rounds = 30
+signal_percent = 400      # 4 times as strong as the station
+
+[hammer]
+# Hits a robot in, or entering, the cell in front. For effect_rounds the
+# victim's moves and turns take much longer and the user's a little longer:
+# the hammer is heavy. The user must stand still, and cannot start a move or
+# a turn in the round it swings.
+enabled = true
+energy_per_use = 200_000
+instructions_per_use = 5_000
+cooldown_rounds = 40
+effect_rounds = 60
+victim_slowdown_percent = 200 # 3 times as long
+user_slowdown_percent = 0
+
+[hacker]
+# Asks the station where the other robot is. The answer comes at the start of
+# the next round: its cell relative to the user's, and its heading. Needs the
+# station's signal (radar_range_mm).
+enabled = true
+energy_per_use = 1_000_000
+instructions_per_use = 100_000 # half a round
+cooldown_rounds = 100

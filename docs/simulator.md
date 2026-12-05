@@ -14,7 +14,7 @@ Code: `simulator/` (headers in `simulator/include/s2w/sim/`), tests in
 
 | Header | What it has |
 |---|---|
-| `world.h` | the world, one round at a time: `s2w_world_init`, `s2w_world_observe`, `s2w_world_step`; the battery (`energy.cpp`) |
+| `world.h` | the world, one round at a time: `s2w_world_init`, `s2w_world_observe`, `s2w_world_step` (movements), `s2w_world_play` (movements and abilities); the battery (`energy.cpp`); the abilities (`abilities.cpp`) |
 | `maze.h` | generation, walls, shortest paths, text rendering |
 | `agents.h` | the native agents and `s2w_run` |
 | `rng.h` | the seeded random numbers everything uses |
@@ -43,7 +43,9 @@ while (!s2w_world_over(&world) && world.round < 2000) {
 ```
 
 With two robots, observe both, then pass both actions to one
-`s2w_world_step` call.
+`s2w_world_step` call. `s2w_world_play` does the same with an `S2wCommand`
+per robot, a movement and an ability, and returns an `S2wVerdict` for each;
+`s2w_world_step` is `s2w_world_play` without abilities.
 
 What a controller gets (`S2wObservation`):
 
@@ -56,6 +58,7 @@ What a controller gets (`S2wObservation`):
 | `at_station` | it has arrived |
 | `round` | rounds completed so far |
 | `battery` | energy left; `-1` if the world has no battery |
+| `hack` | the station's last answer to its hacker ([abilities.md](abilities.md)) |
 
 It is never told its position or the maze. The actions are `S2W_FORWARD`,
 `S2W_BACKWARD`, `S2W_TURN_LEFT`, `S2W_TURN_RIGHT` and `S2W_STOP`, in the
@@ -83,15 +86,17 @@ initial heading, and therefore the radar reading at the start.
 ### Rounds
 
 Each round: every controller observes, every controller acts, then one
-`s2w_world_step`. Every action is judged on the state at the start of the
-round, so the result does not depend on which robot is numbered first.
+`s2w_world_play` (or `s2w_world_step`). Every action and ability is judged on
+the state at the start of the round, so the result does not depend on which
+robot is numbered first. [abilities.md](abilities.md) gives the order within
+a round.
 
 ### Movement
 
 * `FORWARD` and `BACKWARD` move one cell (backward keeps the heading); turns
   are 90 degrees; `STOP` does nothing.
-* A move takes `move_rounds` rounds and a turn `turn_rounds`. The robot's cell
-  changes when the move ends.
+* A move takes `move_rounds` rounds and a turn `turn_rounds`, longer for a
+  robot slowed by a hammer. The robot's cell changes when the move ends.
 * An action sent while the robot is still moving or turning is ignored
   (`BUSY`).
 * Moving into a wall is refused (`BUMPED`): the robot stays where it is and the
@@ -127,6 +132,9 @@ round, so the result does not depend on which robot is numbered first.
   the robot and one a cell further away can read the same.
 * Every robot draws its noise from an identical stream, in a fixed order:
   neither robot's number gives it luckier noise.
+* **Abilities** can falsify readings: another robot's speaker replaces the
+  four distances with random ones, and its jammer shortens the radar. The
+  noise is drawn as usual either way.
 
 ### Energy
 
@@ -137,6 +145,13 @@ reads nothing, but finishes a move already under way and stays in the maze as
 an obstacle. `s2w_world_racing()` tells whether a robot can still arrive, and
 `s2w_world_over()` whether any can. The rules, the prices and how they were
 chosen are in [energy.md](energy.md).
+
+### Abilities
+
+Each round a robot may also use one of four abilities: the speaker, the
+jammer, the hammer and the hacker. The world checks every request and
+resolves all robots' requests of a round together. The rules are in
+[abilities.md](abilities.md).
 
 ### Winning
 
@@ -164,6 +179,7 @@ milestones; `s2w-sim` just compares arrival rounds.
 | `energy.per_move` | 50,000 | |
 | `energy.per_turn` | 25,000 | |
 | `energy.per_reading` | 10,000 | |
+| `ability[...]` | see [abilities.md](abilities.md) | all four enabled |
 
 ## Determinism
 
@@ -241,7 +257,8 @@ race.
 
 ## Not yet
 
-* Health and abilities (Milestone 5).
+* Health is not modelled: abilities slow a robot down or mislead it, but do no
+  lasting damage.
 * `s2w-sim` takes options only; the settings file ([configuration.md](configuration.md))
   is read by `s2w-match`.
 
@@ -250,7 +267,7 @@ race.
 The brief suggested a directory per concern (`maze/`, `robot/`, `sensors/`,
 `physics/` ...). With grid movement those are a few hundred lines each, so the
 simulator has one file per concern under `simulator/src/` instead, energy
-among them. Abilities will be added the same way.
+among them, and the abilities in `abilities.cpp`.
 
 Doors, obstacles, traps and energy cells, optional in the brief, are not
 planned.

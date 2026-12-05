@@ -11,8 +11,8 @@ through a maze under a fixed instruction budget.
 | 2. World simulator | done |
 | 3. Firmware integration and participant SDK | done |
 | 4. Resource accounting and two-robot rounds | done |
-| 5. PvP abilities | not started |
-| 6. Visualization, replay, leaderboard | not started |
+| 5. PvP abilities | done |
+| 6. Visualization, replay, leaderboard | done |
 
 What works:
 
@@ -34,8 +34,19 @@ What works:
   running at the same time. Running them at once or one after the other gives
   the same match, round for round, and a robot's match does not depend on how
   much its opponent computes. A TOML file sets the rules.
-
-Not yet: abilities, recording and replay, a viewer and a leaderboard.
+* **Abilities:** a robot can use a speaker (scrambles nearby robots' distance
+  sensors), a jammer (misleads their radar), a hammer (slows down a robot in
+  front) or a hacker (asks the station where the other robot is). Each costs
+  energy and instructions and has a cooldown; the world checks every request
+  and resolves both robots' requests of a round together. The saboteur example
+  uses all four.
+* **Replays and tournaments:** a match can be recorded to a replay file, played
+  again in the emulator to check it line by line, and watched in a browser: the
+  maze, the robots and what their abilities did, their batteries, readings and
+  console output, round by round. `s2w-tournament` plays every pair of robots
+  on several mazes in both starting slots, checks every match by playing it
+  twice, ranks the robots and writes a leaderboard page linking to every
+  replay. Played again, or stopped and resumed, it writes the same files.
 
 ## Layout
 
@@ -43,12 +54,15 @@ Not yet: abilities, recording and replay, a viewer and a leaderboard.
 emulator/qemu/     build script, new QEMU files, patches
 emulator/runner/   C-style C++ library and the s2w-emu tool
 simulator/         the world: mazes, robots, sensors, energy, test agents, s2w-sim
-competition/       matches: firmware in the emulator drives the world; settings; s2w-match
+competition/       matches: firmware in the emulator drives the world; settings, replays,
+                   tournaments; s2w-match, s2w-replay, s2w-tournament
+viewer/            the match viewer and leaderboard page (one HTML file, built into the tools)
 configs/           match settings (default.toml)
 firmware/sdk/      the participant SDK (ESP-IDF component "robot")
 firmware/examples/ example robots, and the probe firmware used by the tests
-firmware/tests/    firmware for the tests: SDK checks, a budget hog
-tests/             simulator, emulator and match tests, instruction-count plugin, stress tools
+firmware/tests/    firmware for the tests: SDK and ability checks, a budget hog
+tests/             simulator, emulator, match and replay tests, instruction-count plugin,
+                   stress tools
 docs/              research, design, determinism, limitations, building
 ```
 
@@ -60,6 +74,9 @@ docs/              research, design, determinism, limitations, building
 * [The world simulator: API and rules](docs/simulator.md)
 * [Writing robot firmware: the SDK and the protocol](docs/firmware-sdk.md)
 * [Energy: the battery, the prices and their calibration](docs/energy.md)
+* [Abilities: the rules, simultaneous use and the defaults](docs/abilities.md)
 * [Configuration: the settings file](docs/configuration.md)
+* [Replays and the viewer](docs/replay.md)
+* [Tournaments and the leaderboard](docs/tournament.md)
 * [Determinism: what was tested](docs/determinism.md)
 * [Limitations](docs/limitations.md)

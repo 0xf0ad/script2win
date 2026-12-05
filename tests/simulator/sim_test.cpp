@@ -786,7 +786,8 @@ static void energy_world(S2wWorld *w, int robots, int64_t battery, int64_t per_m
 static void check_books_balance(const S2wWorld *w, int robot) {
     const S2wEnergy *e = &w->robot[robot].energy;
 
-    CHECK_EQ(e->battery + e->cpu + e->motor + e->sensors, w->config.energy.battery);
+    CHECK_EQ(e->battery + e->cpu + e->motor + e->sensors + e->abilities,
+             w->config.energy.battery);
 }
 
 TEST(moves_turns_readings_and_instructions_are_charged)
@@ -924,11 +925,494 @@ TEST(a_run_ends_when_every_robot_is_out_of_energy)
 
 /* ---- configuration and drawing ----------------------------------------- */
 
+/* ---- abilities (Milestone 5) ------------------------------------------- */
+
+/* A 7 x 3 grid with row 0 open from end to end; the station is at 3,1, off the row. */
+static void ability_world(S2wWorld *w, const S2wWorldConfig *c) {
+    blank_world(w, c, 7, 3);
+    open_row(w, 0, 0, 6);
+}
+
+/* One round for two robots: a movement and an ability each. */
+static void play2(S2wWorld *w, S2wAction a0, int b0, S2wAction a1, int b1, S2wVerdict out[2]) {
+    S2wCommand cmd[2];
+
+    cmd[0].action = a0;
+    cmd[0].ability = b0;
+    cmd[1].action = a1;
+    cmd[1].ability = b1;
+    s2w_world_play(w, cmd, out);
+}
+
+/* `n` rounds in which no robot does anything. */
+static void idle(S2wWorld *w, int n) {
+    S2wAction stop[S2W_MAX_ROBOTS] = {S2W_STOP, S2W_STOP};
+
+    for (int k = 0; k < n; k++)
+        s2w_world_step(w, stop, NULL);
+}
+
+/* Idles until robot `robot` stands still; returns the rounds that took. */
+static int finish_motion(S2wWorld *w, int robot) {
+    int n = 0;
+
+    while (w->robot[robot].motion != S2W_IDLE) {
+        idle(w, 1);
+        n++;
+    }
+    return n;
+}
+
+static bool same_distances(const S2wSensors *a, const S2wSensors *b) {
+    return a->front_mm == b->front_mm && a->right_mm == b->right_mm &&
+           a->back_mm == b->back_mm && a->left_mm == b->left_mm;
+}
+
+TEST(abilities_are_checked_before_they_are_used)
+{
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w;
+    S2wVerdict v[2];
+
+    c.move_rounds = 3;
+    c.ability[S2W_HACKER].cooldown = 3;
+    c.ability[S2W_JAMMER].enabled = false;
+    ability_world(&w, &c);
+    put(&w, 0, 0, 0, S2W_EAST);
+    put(&w, 1, 6, 0, S2W_WEST);
+
+    /* Not an ability, or switched off: nothing happens. */
+    play2(&w, S2W_STOP, S2W_ABILITY_NONE, S2W_STOP, 5, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_NONE);
+    CHECK_EQ(v[1].ability, S2W_RESULT_INVALID);
+    play2(&w, S2W_STOP, -1, S2W_STOP, S2W_JAMMER, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_INVALID);
+    CHECK_EQ(v[1].ability, S2W_RESULT_UNAVAILABLE);
+    CHECK_EQ(w.robot[1].jam_until, 0);
+
+    /* A cooldown of 3: used in round 3, the hacker works again in round 6. */
+    play2(&w, S2W_STOP, S2W_HACKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    for (int k = 0; k < 2; k++) {
+        play2(&w, S2W_STOP, S2W_HACKER, S2W_STOP, S2W_ABILITY_NONE, v);
+        CHECK_EQ(v[0].ability, S2W_RESULT_COOLDOWN);
+    }
+    play2(&w, S2W_STOP, S2W_HACKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK_EQ(w.round, 6);
+    CHECK_EQ(w.robot[0].used[S2W_HACKER], 2);
+
+    /* The hammer needs the robot to stand still. */
+    play2(&w, S2W_FORWARD, S2W_ABILITY_NONE, S2W_STOP, S2W_ABILITY_NONE, v);
+    play2(&w, S2W_STOP, S2W_HAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_BUSY);
+
+    /* The hacker needs the station's signal: robot 1 is 632 mm from it. */
+    w.config.radar_range_mm = 600;
+    play2(&w, S2W_STOP, S2W_ABILITY_NONE, S2W_STOP, S2W_HACKER, v);
+    CHECK_EQ(v[1].ability, S2W_RESULT_OUT_OF_RANGE);
+    w.config.radar_range_mm = 700;
+    play2(&w, S2W_STOP, S2W_ABILITY_NONE, S2W_STOP, S2W_HACKER, v);
+    CHECK_EQ(v[1].ability, S2W_RESULT_OK);
+
+    /* Only accepted uses are charged: robot 0's two hacks, robot 1's one. */
+    CHECK_EQ(w.robot[0].energy.abilities, 2 * (1000000 + 50000));
+    CHECK_EQ(w.robot[1].energy.abilities, 1000000 + 50000);
+    CHECK_EQ(w.robot[0].used[S2W_HAMMER], 0);
+
+    /* Without power, nothing works. */
+    w.config.energy.battery = 100;
+    put(&w, 0, 0, 0, S2W_EAST);
+    s2w_world_spend_cpu(&w, 0, 100);
+    play2(&w, S2W_STOP, S2W_SPEAKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_NO_ENERGY);
+}
+
+TEST(the_speaker_scrambles_distance_readings_within_reach)
+{
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w;
+    S2wWorld calm; /* the same world, without the speaker */
+    S2wWorld *both[2] = {&w, &calm};
+    S2wVerdict v[2];
+
+    c.distance_noise_mm = 10;
+    c.radar_noise_mm = 20;
+    c.ability[S2W_SPEAKER].rounds = 5;
+    c.ability[S2W_SPEAKER].range_mm = 400;
+    c.ability[S2W_SPEAKER].cooldown = 1;
+    for (int k = 0; k < 2; k++) {
+        ability_world(both[k], &c);
+        put(both[k], 0, 1, 0, S2W_EAST);
+        put(both[k], 1, 3, 0, S2W_WEST); /* 2 cells, 400 mm: within reach */
+    }
+
+    play2(&w, S2W_STOP, S2W_SPEAKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    idle(&calm, 1);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK_EQ(w.robot[1].disrupted_until, 6);
+    CHECK_EQ(w.robot[0].disrupted_until, 0);
+    CHECK_EQ(w.robot[0].landed[S2W_SPEAKER], 1);
+
+    /* Rounds 2 to 6: robot 1's four distances are noise. Its radar, and robot 0, are not. */
+    for (int round = 2; round <= 8; round++) {
+        S2wSensors a = sense(&w, 1);
+        S2wSensors b = sense(&calm, 1);
+        S2wSensors a0 = sense(&w, 0);
+        S2wSensors b0 = sense(&calm, 0);
+        const int32_t mm[4] = {a.front_mm, a.right_mm, a.back_mm, a.left_mm};
+
+        CHECK_EQ(a.radar_mm, b.radar_mm);
+        CHECK(same_distances(&a0, &b0));
+        if (round <= 6) {
+            CHECK_MSG(!same_distances(&a, &b), "round %d: not scrambled", round);
+            for (int k = 0; k < 4; k++)
+                CHECK(mm[k] >= 0 && mm[k] <= c.distance_range_mm);
+        } else {
+            /* The sensor noise stream was not disturbed. */
+            CHECK_MSG(same_distances(&a, &b), "round %d: still scrambled", round);
+        }
+        idle(&w, 1);
+        idle(&calm, 1);
+    }
+
+    /* Out of reach (800 mm): used and paid for, but nobody is disrupted. */
+    put(&w, 1, 5, 0, S2W_WEST);
+    play2(&w, S2W_STOP, S2W_SPEAKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_MISSED);
+    CHECK_EQ(w.robot[1].disrupted_until, 0);
+    CHECK_EQ(w.robot[0].used[S2W_SPEAKER], 2);
+    CHECK_EQ(w.robot[0].landed[S2W_SPEAKER], 1);
+    CHECK_EQ(w.robot[0].energy.abilities, 2 * (500000 + 10000));
+
+    /* A robot that has reached the station is out of play, even within reach (283 mm). */
+    CHECK(s2w_maze_set_open(&w.maze, 3, 0, S2W_SOUTH, true));
+    put(&w, 1, 3, 0, S2W_SOUTH);
+    put(&w, 0, 2, 0, S2W_EAST);
+    play2(&w, S2W_STOP, S2W_ABILITY_NONE, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK(w.robot[1].finished_round > 0);
+    play2(&w, S2W_STOP, S2W_SPEAKER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_MISSED);
+    CHECK_EQ(w.robot[1].disrupted_until, 0);
+}
+
+TEST(the_jammer_pulls_other_robots_radar_toward_it)
+{
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w;
+    S2wVerdict v[2];
+
+    c.energy.battery = 10000000;
+    c.energy.per_reading = 0;
+    c.energy.per_instruction = 2;
+    c.ability[S2W_JAMMER].rounds = 4;
+    c.ability[S2W_JAMMER].energy = 1000;
+    c.ability[S2W_JAMMER].compute = 300;
+    ability_world(&w, &c);
+    put(&w, 0, 0, 0, S2W_EAST); /* the jammer, 632 mm from the station */
+    put(&w, 1, 6, 0, S2W_WEST); /* 632 mm from the station, 1200 mm from the jammer */
+    CHECK_EQ(sense(&w, 1).radar_mm, 632);
+
+    play2(&w, S2W_STOP, S2W_JAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK_EQ(w.robot[0].energy.abilities, 600); /* its instructions; it broadcasts from round 2 */
+
+    /*
+     * Rounds 2 to 5. The jammer is 4 times as strong as the station, so robot 1
+     * reads 10 * 632 * 1200 / isqrt(100 * 1200^2 + 400 * 632^2) = 435 mm.
+     */
+    for (int round = 2; round <= 6; round++) {
+        CHECK_MSG(sense(&w, 1).radar_mm == (round <= 5 ? 435 : 632), "round %d", round);
+        CHECK_EQ(sense(&w, 0).radar_mm, 632); /* a jammer does not mislead its own radar */
+        idle(&w, 1);
+    }
+    CHECK_EQ(w.robot[0].energy.abilities, 600 + 4 * 1000); /* drained in rounds 2 to 5 */
+    CHECK_EQ(w.robot[0].landed[S2W_JAMMER], 4);
+    check_books_balance(&w, 0);
+
+    /* With 1500 left after starting it, the jammer drains the battery in round 3 and goes quiet. */
+    w.config.energy.battery = 2100;
+    put(&w, 0, 0, 0, S2W_EAST);
+    play2(&w, S2W_STOP, S2W_JAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(w.robot[0].energy.battery, 1500);
+    for (int round = w.round + 1, k = 0; k < 3; k++, round++) {
+        CHECK_MSG(sense(&w, 1).radar_mm == (k < 2 ? 435 : 632), "round %d", round);
+        idle(&w, 1);
+    }
+    CHECK_EQ(w.robot[0].energy.battery, 0);
+    CHECK_EQ(w.robot[0].energy.empty_round, (int64_t)w.round - 1);
+    check_books_balance(&w, 0);
+}
+
+TEST(the_hammer_slows_its_victim_a_lot_and_its_user_a_little)
+{
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w;
+    S2wVerdict v[2];
+
+    c.move_rounds = 4;
+    c.turn_rounds = 2;
+    c.ability[S2W_HAMMER].rounds = 20; /* victim +200%, user +25% */
+    c.ability[S2W_HAMMER].cooldown = 1;
+    ability_world(&w, &c);
+    put(&w, 0, 1, 0, S2W_EAST);
+    put(&w, 1, 2, 0, S2W_EAST);
+
+    /*
+     * Round 1: the blow lands, but the move robot 1 starts in the same round
+     * keeps its normal speed. Robot 0 cannot move while it swings.
+     */
+    play2(&w, S2W_BACKWARD, S2W_HAMMER, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK_EQ(v[0].action, S2W_RESULT_BUSY);
+    CHECK_EQ(v[1].action, S2W_RESULT_OK);
+    CHECK_EQ(1 + finish_motion(&w, 1), 4);
+    CHECK_EQ(w.robot[0].pose.x, 1);
+    CHECK_EQ(w.robot[1].slowed_until, 21);
+    CHECK_EQ(w.robot[0].burdened_until, 21);
+    CHECK_EQ(w.robot[0].landed[S2W_HAMMER], 1);
+
+    /* From round 2: robot 1 moves 3 times slower, robot 0 turns a quarter slower (2.5 -> 3). */
+    play2(&w, S2W_TURN_LEFT, S2W_ABILITY_NONE, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK_EQ(w.robot[0].rounds_left, 2);
+    CHECK_EQ(w.robot[1].rounds_left, 11);
+    CHECK_EQ(1 + finish_motion(&w, 1), 12);
+
+    /* After round 21, both are back to normal. */
+    idle(&w, 21 - (int)w.round);
+    play2(&w, S2W_TURN_RIGHT, S2W_ABILITY_NONE, S2W_BACKWARD, S2W_ABILITY_NONE, v);
+    CHECK_EQ(w.round, 22);
+    CHECK_EQ(w.robot[0].rounds_left, 1);
+    CHECK_EQ(w.robot[1].rounds_left, 3);
+    finish_motion(&w, 1);
+
+    /* Against a wall: missed, but paid for, and the user still carries the weight. */
+    put(&w, 0, 0, 0, S2W_WEST);
+    put(&w, 1, 1, 0, S2W_EAST);
+    play2(&w, S2W_STOP, S2W_HAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_MISSED);
+    CHECK_EQ(w.robot[1].slowed_until, 0);
+    CHECK_EQ(w.robot[0].burdened_until, w.round + 20);
+
+    /* A robot two cells away is out of reach; one entering the cell in front is not. */
+    put(&w, 1, 3, 0, S2W_WEST);
+    put(&w, 0, 1, 0, S2W_EAST);
+    play2(&w, S2W_STOP, S2W_HAMMER, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_MISSED);
+    play2(&w, S2W_STOP, S2W_HAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK); /* robot 1 is on its way into 2,0 */
+
+    /* Robots in the station are docked, out of reach. */
+    CHECK(s2w_maze_set_open(&w.maze, 3, 0, S2W_SOUTH, true));
+    finish_motion(&w, 1);
+    put(&w, 1, 3, 1, S2W_NORTH);
+    put(&w, 0, 3, 0, S2W_SOUTH);
+    play2(&w, S2W_STOP, S2W_HAMMER, S2W_STOP, S2W_ABILITY_NONE, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_MISSED);
+}
+
+TEST(the_hacker_locates_the_other_robot_relative_to_itself)
+{
+    /* For the hacker at 1,0 facing north, east, south and west: ahead, right, heading. */
+    static const int expect[4][3] = {{-2, 3, 2}, {3, 2, 1}, {2, -3, 0}, {-3, -2, 3}};
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w;
+    S2wVerdict v[2];
+    S2wObservation o;
+    const S2wHackReport *h = &w.robot[0].hack;
+
+    c.ability[S2W_HACKER].cooldown = 1;
+    ability_world(&w, &c);
+    for (int dir = 0; dir < 4; dir++) {
+        put(&w, 0, 1, 0, dir);
+        put(&w, 1, 4, 2, S2W_SOUTH); /* 3 cells east, 2 south */
+        play2(&w, S2W_STOP, S2W_HACKER, S2W_STOP, S2W_ABILITY_NONE, v);
+        CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+        CHECK_EQ(h->round, w.round);
+        CHECK(h->found);
+        CHECK_MSG(h->ahead == expect[dir][0] && h->right == expect[dir][1] &&
+                      h->heading == expect[dir][2],
+                  "facing %d: %d ahead, %d right, heading %d", dir, h->ahead, h->right,
+                  h->heading);
+    }
+    s2w_world_observe(&w, 0, &o);
+    CHECK(memcmp(&o.hack, h, sizeof *h) == 0);
+
+    /* Its instructions come out of the next round only. */
+    CHECK_EQ(w.robot[0].compute_due, 50000);
+    idle(&w, 1);
+    CHECK_EQ(w.robot[0].compute_due, 0);
+    CHECK_EQ(h->round, w.round - 1); /* the report stays until the next hack */
+
+    /* Where the robots are at the end of the round: robot 1's move has ended. */
+    put(&w, 0, 0, 0, S2W_EAST);
+    put(&w, 1, 4, 0, S2W_WEST);
+    play2(&w, S2W_STOP, S2W_HACKER, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK(h->found && h->ahead == 3 && h->right == 0 && h->heading == 2);
+
+    /* A robot that has reached the station is no longer listed. */
+    CHECK(s2w_maze_set_open(&w.maze, 3, 0, S2W_SOUTH, true));
+    put(&w, 1, 3, 0, S2W_SOUTH);
+    play2(&w, S2W_STOP, S2W_HACKER, S2W_FORWARD, S2W_ABILITY_NONE, v);
+    CHECK(w.robot[1].finished_round > 0);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK(!h->found);
+    CHECK_EQ(w.robot[0].landed[S2W_HACKER], 1);
+}
+
+/* Robot `i` of world a and robot `j` of world b came out of the same abilities the same. */
+static void check_mirrored(const S2wWorld *a, int i, const S2wWorld *b, int j) {
+    const S2wRobot *x = &a->robot[i];
+    const S2wRobot *y = &b->robot[j];
+
+    CHECK_EQ(x->disrupted_until, y->disrupted_until);
+    CHECK_EQ(x->slowed_until, y->slowed_until);
+    CHECK_EQ(x->burdened_until, y->burdened_until);
+    CHECK_EQ(x->jam_until, y->jam_until);
+    CHECK_EQ(x->energy.abilities, y->energy.abilities);
+    for (int k = 0; k < S2W_ABILITY_COUNT; k++)
+        CHECK_EQ(x->landed[k], y->landed[k]);
+}
+
+/*
+ * Two robots face each other and use the same ability in the same round:
+ * both work, on each other. Swapping the robots' numbers changes nothing.
+ */
+TEST(robots_can_sabotage_each_other_in_the_same_round)
+{
+    S2wWorldConfig c = quiet_config(2);
+    S2wWorld w[2];
+    S2wVerdict v[2];
+
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++)
+        c.ability[a].cooldown = 1;
+    for (int k = 0; k < 2; k++) {
+        ability_world(&w[k], &c);
+        put(&w[k], k, 2, 0, S2W_EAST);
+        put(&w[k], 1 - k, 3, 0, S2W_WEST);
+        for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+            play2(&w[k], S2W_STOP, a, S2W_STOP, a, v);
+            CHECK_MSG(v[0].ability == S2W_RESULT_OK && v[1].ability == S2W_RESULT_OK,
+                      "%s: %d and %d", s2w_ability_name(a), v[0].ability, v[1].ability);
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        const S2wRobot *r = &w[0].robot[i];
+
+        CHECK(r->disrupted_until > w[0].round && r->slowed_until > w[0].round &&
+              r->burdened_until > w[0].round && r->jam_until > w[0].round);
+        CHECK(r->hack.found && r->hack.ahead == 1 && r->hack.right == 0 && r->hack.heading == 2);
+        check_mirrored(&w[0], i, &w[1], 1 - i);
+    }
+    /* Each one's radar hears the other's jammer: both read short. */
+    CHECK(sense(&w[0], 0).radar_mm < 282);
+    CHECK(sense(&w[0], 1).radar_mm < 200);
+}
+
+/* Every unit of an ability comes out of the battery, the last one too. */
+TEST(abilities_are_paid_from_the_battery)
+{
+    S2wWorldConfig c = quiet_config(1);
+    S2wWorld w;
+    S2wVerdict v;
+    S2wCommand hack = {S2W_STOP, S2W_HACKER};
+    const S2wEnergy *e = &w.robot[0].energy;
+
+    c.energy.battery = 1100500;
+    c.energy.per_instruction = 2;
+    c.ability[S2W_HACKER].cooldown = 1;
+    ability_world(&w, &c);
+    put(&w, 0, 0, 0, S2W_EAST);
+
+    s2w_world_play(&w, &hack, &v);
+    CHECK_EQ(v.ability, S2W_RESULT_OK);
+    CHECK_EQ(e->abilities, 1000000 + 50000 * 2);
+    CHECK_EQ(e->battery, 500);
+    check_books_balance(&w, 0);
+
+    /* Accepted with power left; it costs more than is left, so it takes the rest. */
+    s2w_world_play(&w, &hack, &v);
+    CHECK_EQ(v.ability, S2W_RESULT_OK);
+    CHECK_EQ(e->battery, 0);
+    CHECK_EQ(e->empty_round, 2);
+    check_books_balance(&w, 0);
+    s2w_world_play(&w, &hack, &v);
+    CHECK_EQ(v.ability, S2W_RESULT_NO_ENERGY);
+}
+
+/*
+ * Two robots driving and using abilities at random for thousands of rounds:
+ * no wall is crossed, no cell is shared, the books balance, every ability
+ * gets used on the other robot, and a second run is identical.
+ */
+TEST(random_commands_keep_the_rules_and_repeat_exactly)
+{
+    uint64_t digest[2];
+    uint32_t landed[S2W_ABILITY_COUNT] = {0};
+
+    for (int run = 0; run < 2; run++) {
+        S2wWorldConfig c;
+        S2wWorld w;
+        S2wRng pick;
+
+        s2w_world_config_init(&c);
+        c.maze = maze_config(6, 6, 11, 30);
+        c.move_rounds = 2;
+        c.turn_rounds = 1;
+        c.energy.battery = 40000000;
+        c.energy.per_move = 1000;
+        c.energy.per_turn = 500;
+        c.energy.per_reading = 100;
+        for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+            c.ability[a].cooldown = 4;
+            c.ability[a].energy = 3000;
+        }
+        make_world(&w, &c);
+        s2w_rng_seed(&pick, 99, 1);
+        while (w.round < 5000 && !s2w_world_over(&w)) {
+            S2wCommand cmd[2];
+            S2wPose before[2];
+
+            for (int i = 0; i < 2; i++) {
+                cmd[i].action = (S2wAction)s2w_rng_below(&pick, 6); /* 5: invalid */
+                cmd[i].ability = (int)s2w_rng_below(&pick, 7) - 1; /* -1 and 5: invalid */
+                before[i] = w.robot[i].pose;
+                if (s2w_rng_below(&pick, 2))
+                    sense(&w, i);
+            }
+            s2w_world_play(&w, cmd, NULL);
+            for (int i = 0; i < 2; i++) {
+                const S2wRobot *r = &w.robot[i];
+                int dx = r->pose.x - before[i].x;
+                int dy = r->pose.y - before[i].y;
+
+                CHECK(s2w_maze_contains(&w.maze, r->pose.x, r->pose.y));
+                CHECK(dx * dx + dy * dy <= 1);
+                for (int d = 0; d < 4 && dx * dx + dy * dy == 1; d++)
+                    if (s2w_dir_dx(d) == dx && s2w_dir_dy(d) == dy)
+                        CHECK_MSG(s2w_maze_is_open(&w.maze, before[i].x, before[i].y, d),
+                                  "round %" PRIu32 ": robot %d went through a wall", w.round, i);
+                CHECK(r->energy.battery >= 0);
+                check_books_balance(&w, i);
+            }
+            CHECK(!(w.robot[0].pose.x == w.robot[1].pose.x &&
+                    w.robot[0].pose.y == w.robot[1].pose.y) ||
+                  (w.robot[0].pose.x == w.maze.station.x && w.robot[0].pose.y == w.maze.station.y));
+        }
+        digest[run] = s2w_world_digest(&w);
+        for (int a = 0; a < S2W_ABILITY_COUNT; a++)
+            landed[a] += w.robot[0].landed[a] + w.robot[1].landed[a];
+    }
+    CHECK_EQ(digest[0], digest[1]);
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++)
+        CHECK_MSG(landed[a] > 0, "the %s never had an effect", s2w_ability_name(a));
+}
+
 TEST(bad_world_settings_are_refused)
 {
     char error[256];
 
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 14; i++) {
         S2wWorldConfig c;
         S2wWorld w;
 
@@ -942,6 +1426,11 @@ TEST(bad_world_settings_are_refused)
         case 5: c.energy.battery = -1; break;
         case 6: c.energy.per_reading = -5; break;
         case 7: c.energy.per_move = (int64_t)INT32_MAX + 1; break;
+        case 8: c.ability[S2W_HAMMER].cooldown = 0; break;
+        case 9: c.ability[S2W_SPEAKER].range_mm = -1; break;
+        case 10: c.ability[S2W_JAMMER].percent = 100001; break;
+        case 11: c.ability[S2W_HACKER].compute = -1; break;
+        case 12: c.ability[S2W_HAMMER].energy = (int64_t)INT32_MAX + 1; break;
         default: c.maze.width = 2; break;
         }
         error[0] = '\0';
@@ -998,6 +1487,14 @@ static const TestCase tests[] = {
     TEST_ENTRY(a_robot_without_power_still_blocks_the_way),
     TEST_ENTRY(without_a_battery_use_is_counted_but_never_runs_out),
     TEST_ENTRY(a_run_ends_when_every_robot_is_out_of_energy),
+    TEST_ENTRY(abilities_are_checked_before_they_are_used),
+    TEST_ENTRY(the_speaker_scrambles_distance_readings_within_reach),
+    TEST_ENTRY(the_jammer_pulls_other_robots_radar_toward_it),
+    TEST_ENTRY(the_hammer_slows_its_victim_a_lot_and_its_user_a_little),
+    TEST_ENTRY(the_hacker_locates_the_other_robot_relative_to_itself),
+    TEST_ENTRY(robots_can_sabotage_each_other_in_the_same_round),
+    TEST_ENTRY(abilities_are_paid_from_the_battery),
+    TEST_ENTRY(random_commands_keep_the_rules_and_repeat_exactly),
     TEST_ENTRY(wall_follower_solves_perfect_mazes),
     TEST_ENTRY(explorer_solves_mazes_with_and_without_loops),
     TEST_ENTRY(two_explorers_can_race_to_the_station),

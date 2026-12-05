@@ -50,6 +50,19 @@ target_link_libraries(match_tests PRIVATE s2w_match s2w_defaults s2w_style)
 target_compile_definitions(match_tests PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 s2w_add_tests(match_tests ${CMAKE_CURRENT_SOURCE_DIR}/match/match_test.cpp match 300)
 
+# ---- replays, tournaments and pages ----
+add_executable(replay_tests replay/replay_test.cpp)
+target_include_directories(replay_tests PRIVATE support)
+target_link_libraries(replay_tests PRIVATE s2w_match s2w_defaults s2w_style)
+target_compile_definitions(replay_tests PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+s2w_add_tests(replay_tests ${CMAKE_CURRENT_SOURCE_DIR}/replay/replay_test.cpp replay 300)
+
+add_test(NAME replay.tournament_from_end_to_end
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/replay/tournament_test.sh
+            $<TARGET_FILE:s2w-tournament> ${PROJECT_SOURCE_DIR} ${S2W_QEMU} "${S2W_BWRAP}")
+set_tests_properties(replay.tournament_from_end_to_end PROPERTIES TIMEOUT 600
+    SKIP_RETURN_CODE 77)
+
 # Not part of CTest: plays one two-robot match many times at once (see the source).
 add_executable(match_stress stress/match_stress.cpp)
 target_link_libraries(match_stress PRIVATE s2w_match s2w_defaults s2w_style Threads::Threads)

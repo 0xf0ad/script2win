@@ -41,8 +41,7 @@
 #define LINK UART_NUM_1 /* the robot link; the emulator reports it separately */
 
 /* Sends one printf-formatted line on the link (truncated to 126 bytes). */
-static void reply(const char *fmt, ...)
-{
+static void reply(const char *fmt, ...) {
     char line[128];
     va_list ap;
 
@@ -57,8 +56,7 @@ static void reply(const char *fmt, ...)
 }
 
 /* Blocks until a whole line arrives; drops characters beyond `cap`. */
-static void read_line(char *out, size_t cap)
-{
+static void read_line(char *out, size_t cap) {
     size_t len = 0;
 
     for (;;) {
@@ -80,9 +78,11 @@ static void read_line(char *out, size_t cap)
 
 static volatile uint32_t s_spins;
 
-/* Reports progress, so tests can see how far each budget let it get. */
-static void spin_forever(void)
-{
+/*
+ * SPIN: a busy loop that never ends. It reports every 4096 turns, so tests can
+ * see how far each budget let it get.
+ */
+static void spin_forever(void) {
     for (;;) {
         if ((++s_spins % 4096u) == 0) {
             reply("SPIN %" PRIu32, s_spins);
@@ -90,9 +90,8 @@ static void spin_forever(void)
     }
 }
 
-/* Worst case: no interrupts, no output, no yield. */
-static void spin_with_interrupts_off(void)
-{
+/* LOCKUP, the worst case: a busy loop with interrupts off, no output, no yield. */
+static void spin_with_interrupts_off(void) {
     rv_utils_intr_global_disable();
     for (;;) {
         ++s_spins;
@@ -105,8 +104,7 @@ static void spin_with_interrupts_off(void)
 static volatile uint32_t s_hog_counts[MAX_HOGS];
 
 /* Counts as fast as it can; never yields voluntarily. */
-static void hog_task(void *arg)
-{
+static void hog_task(void *arg) {
     volatile uint32_t *count = arg;
 
     for (;;) {
@@ -114,9 +112,8 @@ static void hog_task(void *arg)
     }
 }
 
-/* Start n equal-priority hogs, then report their counters from above them. */
-static void run_tasks(int n)
-{
+/* TASKS: starts n equal-priority hogs, then reports their counters from above them. */
+static void run_tasks(int n) {
     if (n < 0) {
         n = 0;
     } else if (n > MAX_HOGS) {
@@ -139,9 +136,11 @@ static void run_tasks(int n)
 static volatile uint32_t s_hash = 2166136261u;
 static volatile uint32_t s_events;
 
-static void mix(uint32_t v)
-{
-    /* Deliberately unlocked: the result depends on where preemption lands. */
+/*
+ * Folds v into the shared hash (FNV-1a) and counts it. Deliberately unlocked:
+ * the result depends on where preemption lands.
+ */
+static void mix(uint32_t v) {
     uint32_t h = s_hash;
     h = (h ^ v) * 16777619u;
     s_hash = h;
@@ -149,8 +148,7 @@ static void mix(uint32_t v)
 }
 
 /* Mixes into the shared hash, sleeping one tick at task-specific intervals. */
-static void churn_task(void *arg)
-{
+static void churn_task(void *arg) {
     uint32_t id = (uint32_t)(uintptr_t)arg;
 
     for (uint32_t i = 0;; i++) {
@@ -162,13 +160,15 @@ static void churn_task(void *arg)
 }
 
 /* Interrupt-driven input to the hash: timer time and the hardware RNG. */
-static void timer_cb(void *arg)
-{
+static void timer_cb(void *arg) {
     mix((uint32_t)esp_timer_get_time() ^ esp_random());
 }
 
-static void run_chaos(void)
-{
+/*
+ * CHAOS: three tasks and a timer interrupt race to mix into the hash; prints
+ * the hash and the number of events every 30 ms, forever.
+ */
+static void run_chaos(void) {
     const esp_timer_create_args_t args = {.callback = timer_cb, .name = "chaos"};
     esp_timer_handle_t timer;
 
@@ -186,9 +186,8 @@ static void run_chaos(void)
 
 /* ---- flash -------------------------------------------------------------- */
 
-/* Increment a counter kept in flash (NVS) and report it. */
-static void bump_nvs(void)
-{
+/* NVS: increments a counter kept in flash and reports it. */
+static void bump_nvs(void) {
     nvs_handle_t h;
     uint32_t count = 0;
 
@@ -210,8 +209,7 @@ static void bump_nvs(void)
  * The RISC-V semihosting call, which QEMU would service on the host if the
  * emulator had been started with it enabled. Operation 4 is SYS_WRITE0.
  */
-static void try_semihosting(void)
-{
+static void try_semihosting(void) {
     static const char text[] = "guest reached the host\n";
     register int op asm("a0") = 4;
     register const char *arg asm("a1") = text;
@@ -236,8 +234,11 @@ static void try_semihosting(void)
 static RTC_NOINIT_ATTR uint32_t s_boot_magic;
 static RTC_NOINIT_ATTR uint32_t s_boots;
 
-void app_main(void)
-{
+/*
+ * Sets up the link on UART1, counts the boot, says READY, then serves commands
+ * forever (see the list at the top).
+ */
+void app_main(void) {
     const uart_config_t cfg = {
         .baud_rate = 921600,
         .data_bits = UART_DATA_8_BITS,

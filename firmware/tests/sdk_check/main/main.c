@@ -9,8 +9,11 @@
  *              <battery> <per_instruction> <per_move> <per_turn> <per_reading>
  *   CHECK SEEN <round> <front> <right> <back> <left> <radar>
  *   CHECK STATUS <round> <battery> <last_instructions>   after every SEEN
+ *   CHECK ABILITYINFO <ability> <enabled> <energy> <instructions> <cooldown> <rounds>
+ *              <range_mm> <percent> <self_percent>
  *   CHECK MOVE <round> <result>         verdict on the latest robot_move()
  *   CHECK ABILITY <round> <result>
+ *   CHECK HACK <round> <found> <ahead> <right> <heading>   after ABILITY_HACKER
  *
  * On its first boot it restarts itself at the end of the script, to show that
  * a robot gets back into the match after a reboot.
@@ -60,6 +63,12 @@ static void check_ability(Ability ability)
     robot_wait_round();
     st = robot_get_status();
     printf("CHECK ABILITY %" PRIu32 " %d\n", st.round, (int)st.ability_result);
+    if (ability == ABILITY_HACKER) {
+        HackReport h = robot_get_hack_report();
+
+        printf("CHECK HACK %" PRIu32 " %d %" PRId32 " %" PRId32 " %" PRId32 "\n", h.round,
+               h.found ? 1 : 0, h.ahead, h.right, h.heading);
+    }
 }
 
 void app_main(void)
@@ -82,6 +91,14 @@ void app_main(void)
            info.sensor_range_mm, info.ticks_per_round, info.battery_capacity,
            info.energy_per_instruction, info.energy_per_move, info.energy_per_turn,
            info.energy_per_reading);
+    for (int a = ABILITY_SPEAKER; a < ABILITY_COUNT; a++) {
+        const AbilityInfo *ab = &info.abilities[a];
+
+        printf("CHECK ABILITYINFO %d %d %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32
+               " %" PRId32 " %" PRId32 "\n", a, ab->enabled ? 1 : 0, ab->energy,
+               ab->instructions, ab->cooldown_rounds, ab->effect_rounds, ab->range_mm,
+               ab->percent, ab->self_percent);
+    }
 
     if (s_boots == 1) {
         seen();
@@ -101,8 +118,11 @@ void app_main(void)
         robot_move((Movement)42);
         await_move(); /* INVALID */
 
-        check_ability(ABILITY_HAMMER); /* UNAVAILABLE */
-        check_ability(ABILITY_NONE);   /* NONE */
+        check_ability(ABILITY_HAMMER);  /* MISSED: alone in the maze */
+        check_ability(ABILITY_NONE);    /* NONE */
+        check_ability(ABILITY_HAMMER);  /* COOLDOWN */
+        check_ability((Ability)9);      /* INVALID */
+        check_ability(ABILITY_HACKER);  /* OK, and no other robot found */
 
         for (int i = 0; i < 3; i++) {
             seen();

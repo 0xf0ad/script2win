@@ -1,6 +1,8 @@
 /* A match: firmware in the emulator driving robots in the world simulator. */
 #include "s2w/match/match.h"
 
+#include <inttypes.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,11 +84,23 @@ S2wMatch *s2w_match_open(const S2wMatchConfig *c, char *error, size_t error_size
                                     "2^32) and max_rounds must be positive");
         return NULL;
     }
-    for (int i = 0; i < c->robot_count; i++)
+    /* An ability's instructions come out of one round, and leave at least one tick. */
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+        const S2wAbilityConfig *ab = &c->world.ability[a];
+
+        if (ab->enabled && ab->compute >= 0 && (uint64_t)ab->compute >= c->round_ticks) {
+            snprintf(error, error_size, "the %s's compute (%" PRId64 ") must be below "
+                     "round_ticks (%" PRIu64 ")", s2w_ability_name(a), ab->compute,
+                     c->round_ticks);
+            return NULL;
+        }
+    }
+    for (int i = 0; i < c->robot_count; i++) {
         if (c->flash[i] == NULL) {
             snprintf(error, error_size, "robot %d has no flash image", i);
             return NULL;
         }
+    }
 
     m = new S2wMatch();
     m->config = *c;
@@ -117,11 +131,16 @@ S2wMatch *s2w_match_open(const S2wMatchConfig *c, char *error, size_t error_size
     return m;
 }
 
-/* Starts robot i's emulator on its input; s2w_emu_finish() comes in finish(). */
-static int start(S2wMatch *m, int i, uint64_t ticks, const S2wRobotRound *log) {
+bool s2w_match_place(S2wMatch *m, int robot, S2wPose pose) {
+    return !m->booted && robot >= 0 && robot < m->config.robot_count &&
+           s2w_world_place(&m->world, robot, pose);
+}
+
+/* Starts robot i's emulator on its input and budget; s2w_emu_finish() comes in finish(). */
+static int start(S2wMatch *m, int i, const S2wRobotRound *log) {
     MatchRobot *r = &m->robot[i];
 
-    if (s2w_emu_start(r->emu, ticks, log->input, log->input_len) != S2W_EMU_OK) {
+    if (s2w_emu_start(r->emu, log->ticks, log->input, log->input_len) != S2W_EMU_OK) {
         fail(m, "robot %d: %s", i, s2w_emu_error(r->emu));
         return S2W_MATCH_FAILED;
     }
@@ -162,15 +181,14 @@ static int finish(S2wMatch *m, int i, S2wRobotRound *log) {
 }
 
 /*
- * Runs `count` robots (`which`) for `ticks` each: all started before any is
- * waited for, or one after another if the config says so.
+ * Runs `count` robots (`which`), each for its log's ticks: all started before
+ * any is waited for, or one after another if the config says so.
  */
-static int run_robots(S2wMatch *m, const int *which, int count, uint64_t ticks,
-                      S2wMatchRound *log) {
+static int run_robots(S2wMatch *m, const int *which, int count, S2wMatchRound *log) {
     int rc = S2W_MATCH_OK;
 
     for (int k = 0; k < count && rc == S2W_MATCH_OK; k++) {
-        rc = start(m, which[k], ticks, &log->robot[which[k]]);
+        rc = start(m, which[k], &log->robot[which[k]]);
         if (rc == S2W_MATCH_OK && m->config.sequential)
             rc = finish(m, which[k], &log->robot[which[k]]);
     }
@@ -183,6 +201,7 @@ static void reset_log(S2wRobotRound *log) {
     memset(log, 0, sizeof *log);
     log->action = S2W_STOP;
     log->result = S2W_RESULT_NONE;
+    log->ability_result = S2W_RESULT_NONE;
 }
 
 int s2w_match_boot(S2wMatch *m, S2wMatchRound *log) {
@@ -199,9 +218,10 @@ int s2w_match_boot(S2wMatch *m, S2wMatchRound *log) {
     log->round = 0;
     for (int i = 0; i < m->config.robot_count; i++) {
         reset_log(&log->robot[i]);
+        log->robot[i].ticks = m->config.boot_ticks;
         which[i] = i;
     }
-    rc = run_robots(m, which, m->config.robot_count, m->config.boot_ticks, log);
+    rc = run_robots(m, which, m->config.robot_count, log);
     if (rc != S2W_MATCH_OK)
         return rc;
     for (int i = 0; i < m->config.robot_count; i++) {
@@ -233,8 +253,14 @@ static void format_input(S2wMatch *m, int i, S2wRobotRound *log) {
         info.ticks_per_round = m->config.round_ticks;
         info.energy = wc->energy;
         len = s2w_link_format_info(&info, log->input, sizeof log->input);
+        for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++)
+            len += s2w_link_format_ability(a, &wc->ability[a], log->input + len,
+                                           sizeof log->input - len);
         r->send_info = false;
     }
+    /* The station's answer to a hacker used in the round just played. */
+    if (wr->hack.round != 0 && wr->hack.round == m->world.round)
+        len += s2w_link_format_hack(&wr->hack, log->input + len, sizeof log->input - len);
 
     st.has_sensors = r->send_sensors;
     if (st.has_sensors) {
@@ -258,17 +284,10 @@ static void format_input(S2wMatch *m, int i, S2wRobotRound *log) {
     log->input_len = len;
 }
 
-/* Abilities do not exist yet: every real one is refused. */
-static int judge_ability(uint32_t value) {
-    if (value == 0)
-        return S2W_RESULT_NONE;
-    return value <= 4 ? S2W_LINK_UNAVAILABLE : S2W_RESULT_INVALID;
-}
-
 int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
     S2wMatchRound scratch;
-    S2wAction actions[S2W_MAX_ROBOTS];
-    S2wResult results[S2W_MAX_ROBOTS];
+    S2wCommand commands[S2W_MAX_ROBOTS];
+    S2wVerdict verdicts[S2W_MAX_ROBOTS];
     bool valid[S2W_MAX_ROBOTS];
     int which[S2W_MAX_ROBOTS] = {0};
     int count = 0;
@@ -289,16 +308,19 @@ int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
     log->round = m->world.round + 1;
     for (int i = 0; i < m->config.robot_count; i++) {
         reset_log(&log->robot[i]);
-        actions[i] = S2W_STOP;
+        commands[i].action = S2W_STOP;
+        commands[i].ability = S2W_ABILITY_NONE;
         valid[i] = true;
         if (!s2w_world_racing(&m->world, i) || !s2w_world_has_power(&m->world, i))
             continue; /* arrived, or out of energy: its firmware is off */
         format_input(m, i, &log->robot[i]);
+        /* Its last ability's instructions run first (open() keeps them below the budget). */
+        log->robot[i].ticks = m->config.round_ticks - (uint64_t)m->world.robot[i].compute_due;
         if (s2w_world_has_power(&m->world, i))
             which[count++] = i; /* the reading may have taken the last of it */
     }
 
-    rc = run_robots(m, which, count, m->config.round_ticks, log);
+    rc = run_robots(m, which, count, log);
     if (rc != S2W_MATCH_OK)
         return rc;
 
@@ -310,32 +332,36 @@ int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
 
         r->stats.instructions += n;
         r->stats.rounds_run++;
-        r->stats.busy_rounds += n == r->report->ticks;
+        r->stats.busy_rounds += n == log->robot[i].ticks;
         if (n > r->stats.peak_instructions)
             r->stats.peak_instructions = n;
         r->last_instructions = n;
         /* Requests from a robot whose battery ran out this round are refused by the world. */
         if (q->move) {
             valid[i] = q->move_value <= S2W_STOP;
-            actions[i] = valid[i] ? (S2wAction)q->move_value : S2W_STOP;
+            commands[i].action = valid[i] ? (S2wAction)q->move_value : S2W_STOP;
         }
-        if (q->ability) {
-            r->ability_seq = q->ability_seq;
-            r->ability_result = judge_ability(q->ability_value);
-        }
+        if (q->ability) /* the world judges the number; one too large for an int is invalid */
+            commands[i].ability = q->ability_value <= INT32_MAX ? (int)q->ability_value : -1;
     }
 
-    s2w_world_step(&m->world, actions, results);
+    s2w_world_play(&m->world, commands, verdicts);
 
     for (int i = 0; i < m->config.robot_count; i++) {
         MatchRobot *r = &m->robot[i];
         S2wRobotRound *lr = &log->robot[i];
 
         lr->battery = m->world.robot[i].energy.battery;
+        if (lr->requests.ability) {
+            lr->ability_result = verdicts[i].ability;
+            r->ability_seq = lr->requests.ability_seq;
+            r->ability_result = lr->ability_result;
+            r->stats.abilities++;
+        }
         if (!lr->requests.move)
             continue;
-        lr->action = actions[i];
-        lr->result = valid[i] ? (int)results[i] : (int)S2W_RESULT_INVALID;
+        lr->action = commands[i].action;
+        lr->result = valid[i] ? (int)verdicts[i].action : (int)S2W_RESULT_INVALID;
         r->move_seq = lr->requests.move_seq;
         r->move_result = lr->result;
     }
@@ -356,6 +382,59 @@ int s2w_match_play(S2wMatch *m) {
 
 const S2wWorld *s2w_match_world(const S2wMatch *m) {
     return &m->world;
+}
+
+const S2wMatchConfig *s2w_match_settings(const S2wMatch *m) {
+    return &m->config;
+}
+
+void s2w_match_outcome(const S2wWorld *w, S2wOutcome *o) {
+    std::vector<int> distance;
+    int64_t best_round = -1;
+    int best_path = -1;
+    int count = 0;
+
+    s2w_maze_distances(&w->maze, w->maze.station.x, w->maze.station.y, &distance);
+    o->winner = -1;
+    for (int i = 0; i < S2W_MAX_ROBOTS; i++)
+        o->path_left[i] = 0;
+    for (int i = 0; i < w->robot_count; i++) {
+        const S2wRobot *r = &w->robot[i];
+        int d = distance[(size_t)(r->pose.y * w->maze.width + r->pose.x)];
+
+        o->path_left[i] = r->finished_round >= 0 ? 0 : d < 0 ? INT_MAX : d;
+        if (r->finished_round >= 0 && (best_round < 0 || r->finished_round < best_round))
+            best_round = r->finished_round;
+    }
+    for (int i = 0; i < w->robot_count; i++) {
+        const S2wRobot *r = &w->robot[i];
+
+        if (best_round >= 0 ? r->finished_round != best_round
+                            : best_path >= 0 && o->path_left[i] > best_path)
+            continue;
+        if (best_round < 0 && (best_path < 0 || o->path_left[i] < best_path)) {
+            best_path = o->path_left[i];
+            count = 0;
+        }
+        o->winner = i;
+        count++;
+    }
+    if (best_round >= 0)
+        o->reason = count == 1 ? S2W_OUTCOME_ARRIVED_FIRST : S2W_OUTCOME_SAME_ROUND;
+    else
+        o->reason = count == 1 ? S2W_OUTCOME_NEARER : S2W_OUTCOME_EQUALLY_NEAR;
+    if (count != 1)
+        o->winner = -1;
+}
+
+const char *s2w_outcome_reason_name(S2wOutcomeReason reason) {
+    switch (reason) {
+    case S2W_OUTCOME_ARRIVED_FIRST: return "arrived first";
+    case S2W_OUTCOME_SAME_ROUND:    return "arrived in the same round";
+    case S2W_OUTCOME_NEARER:        return "nearer the station";
+    case S2W_OUTCOME_EQUALLY_NEAR:  return "equally near";
+    }
+    return "?";
 }
 
 void s2w_match_robot_stats(const S2wMatch *m, int robot, S2wMatchRobotStats *stats) {

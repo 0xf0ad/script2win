@@ -7,7 +7,8 @@
  * rounds until no robot can still arrive (each has reached the station or
  * run out of energy) or the round limit, and prints the maze, the result
  * and, on request, every round. Settings come from the defaults, then
- * --config, then the other options.
+ * --config, then the other options. --record writes a replay
+ * (docs/replay.md).
  */
 #include <ctype.h>
 #include <errno.h>
@@ -23,6 +24,7 @@
 #include "s2w/emu/flash_image.h"
 #include "s2w/match/config.h"
 #include "s2w/match/match.h"
+#include "s2w/match/replay.h"
 
 static const char usage[] =
     "usage: s2w-match --elf ROBOT.elf [--elf ROBOT2.elf] [options]\n"
@@ -39,18 +41,21 @@ static const char usage[] =
     "  --budget N          ticks (instruction slots) per robot per round (default 100000)\n"
     "  --boot-ticks N      ticks to boot before round 1 (default 4000000)\n"
     "  --battery N         energy units in a full battery; 0 for none (default 100000000)\n"
+    "  --no-abilities      switch the four abilities off: a pure race\n"
     "  --sequential        run the robots of a round one after another, not at once\n"
     "  --trace             print every round: the lines sent and the requests read\n"
     "  --console           print each robot's console (UART0)\n"
+    "  --record FILE       write a replay of the match (JSON Lines; see docs/replay.md)\n"
+    "  --record-console N  keep up to N bytes of each robot's console per round (default 2048)\n"
     "  --no-sandbox        run QEMU without bubblewrap (its seccomp filter stays on)\n"
     "  --qemu PATH  --rom-dir PATH  --bootloader PATH  --partition-table PATH\n"
     "  --esptool-python PATH   python that has esptool installed\n";
 
 static const char *const action_names[] = {"forward", "backward", "turn left", "turn right",
                                            "stop"};
-static const char *const result_names[] = {"none",      "ok",          "busy",
-                                           "bumped",    "blocked",     "invalid",
-                                           "(pending)", "unavailable", "no energy"};
+static const char *const result_names[] = {"none",      "ok",          "busy",     "bumped",
+                                           "blocked",   "invalid",     "(pending)", "unavailable",
+                                           "no energy", "cooldown",    "missed",   "out of range"};
 
 typedef struct {
     std::vector<const char *> elves;
@@ -64,6 +69,8 @@ typedef struct {
     bool trace;
     bool console;
     bool sandbox;
+    const char *record;       /* NULL: no replay */
+    uint32_t record_console;
 } Options;
 
 /* Collects one robot's console and prints it a complete line at a time. */
@@ -110,6 +117,8 @@ static int parse_args(int argc, char **argv, Options *o) {
     o->trace = false;
     o->console = false;
     o->sandbox = true;
+    o->record = NULL;
+    o->record_console = 2048;
 
     /* The file first, wherever it is given, so the other options override it. */
     for (int i = 1; i + 1 < argc; i++) {
@@ -130,6 +139,11 @@ static int parse_args(int argc, char **argv, Options *o) {
         if (!strcmp(a, "--console"))       { o->console = true;       continue; }
         if (!strcmp(a, "--no-sandbox"))    { o->sandbox = false;      continue; }
         if (!strcmp(a, "--sequential"))    { m->sequential = true;    continue; }
+        if (!strcmp(a, "--no-abilities")) {
+            for (int k = S2W_SPEAKER; k < S2W_ABILITY_COUNT; k++)
+                m->world.ability[k].enabled = false;
+            continue;
+        }
         if (!strcmp(a, "--print-config"))  { o->print_config = true;  continue; }
         if (i + 1 >= argc)                 return bad_usage();
 
@@ -141,6 +155,8 @@ static int parse_args(int argc, char **argv, Options *o) {
         else if (!strcmp(a, "--bootloader"))       o->bootloader = v;
         else if (!strcmp(a, "--partition-table"))  o->partition_table = v;
         else if (!strcmp(a, "--esptool-python"))   o->python = v;
+        else if (!strcmp(a, "--record"))           o->record = v;
+        else if (!strcmp(a, "--record-console")) { ok = parse_number(v, &n) && n <= UINT32_MAX; o->record_console = (uint32_t)n; }
         else if (!strcmp(a, "--seed"))             ok = parse_number(v, &m->seed);
         else if (!strcmp(a, "--rounds"))         { ok = parse_number(v, &n) && n <= UINT32_MAX; m->max_rounds = (uint32_t)n; }
         else if (!strcmp(a, "--budget"))           ok = parse_number(v, &m->round_ticks);
@@ -194,14 +210,36 @@ static void print_trace(uint32_t round, int robot, const S2wRobotRound *r) {
     printf("[round %" PRIu32 "] robot %d ->", round, robot);
     if (q->hello)     printf(" HELLO %" PRIu32, q->hello_version);
     if (q->sense)     printf(" SENSE");
-    if (q->ability)   printf(" ABILITY %" PRIu32, q->ability_value);
+    if (q->ability) {
+        const char *name = s2w_ability_name(q->ability_value <= 4 ? (int)q->ability_value : -1);
+
+        printf(" ABILITY %s: %s", name != NULL ? name : "?", result_names[r->ability_result]);
+    }
     if (q->move) {
         printf(" MOVE %s: %s", q->move_value <= S2W_STOP ? action_names[q->move_value] : "?",
                result_names[r->result]);
     }
     if (q->bad_lines)  printf(" (%" PRIu32 " bad lines)", q->bad_lines);
-    printf("  [%" PRIu64 " instructions, battery %" PRId64 "]\n", r->report->instructions,
-           r->battery);
+    printf("  [%" PRIu64 " instructions of %" PRIu64 ", battery %" PRId64 "]\n",
+           r->report->instructions, r->ticks, r->battery);
+}
+
+/* An ability the world accepted, as it happened. */
+static void print_ability(uint32_t round, int robot, const S2wRobotRound *r, const S2wWorld *w) {
+    int ability = (int)r->requests.ability_value;
+    const S2wHackReport *h = &w->robot[robot].hack;
+
+    if (!r->requests.ability || (r->ability_result != S2W_RESULT_OK &&
+                                 r->ability_result != S2W_RESULT_MISSED))
+        return;
+    printf("[round %" PRIu32 "] robot %d uses its %s", round, robot, s2w_ability_name(ability));
+    if (r->ability_result == S2W_RESULT_MISSED)
+        printf(": nobody within reach");
+    else if (ability == S2W_HACKER && h->found)
+        printf(": the other robot is %d cells ahead, %d to the right", h->ahead, h->right);
+    else if (ability == S2W_HACKER)
+        printf(": no other robot in the maze");
+    printf("\n");
 }
 
 /* One robot's energy, in a line. */
@@ -209,8 +247,43 @@ static void print_energy(const S2wEnergy *e, int64_t full) {
     if (e->battery < 0)            printf("  energy: no battery;");
     else if (e->empty_round >= 0)  printf("  energy: ran out in round %" PRId64 ";", e->empty_round);
     else                           printf("  energy: %" PRId64 " of %" PRId64 " left;", e->battery, full);
-    printf(" used %" PRId64 " computing, %" PRId64 " moving, %" PRId64 " sensing\n", e->cpu,
-           e->motor, e->sensors);
+    printf(" used %" PRId64 " computing, %" PRId64 " moving, %" PRId64 " sensing, %" PRId64
+           " on abilities\n", e->cpu, e->motor, e->sensors, e->abilities);
+}
+
+/* What one robot did to the other, in a line; nothing if it used no ability. */
+static void print_abilities(const S2wRobot *r) {
+    bool any = false;
+
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+        if (r->used[a] == 0)   continue;
+        printf("%s %s %" PRIu32 "x (%" PRIu32 " %s)", any ? "," : "  abilities:",
+               s2w_ability_name(a), r->used[a], r->landed[a],
+               a == S2W_JAMMER ? "readings jammed" : a == S2W_HACKER ? "found" : "landed");
+        any = true;
+    }
+    if (any)   printf("\n");
+}
+
+/* Appends a replay line; false (and a message) if the file cannot be written. */
+static bool record(FILE *f, const std::vector<char> *line, const char *path) {
+    if (f == NULL || fwrite(line->data(), 1, line->size(), f) == line->size())
+        return true;
+    fprintf(stderr, "s2w-match: cannot write %s\n", path);
+    return false;
+}
+
+static void print_outcome(const S2wWorld *w) {
+    S2wOutcome o;
+
+    s2w_match_outcome(w, &o);
+    if (o.winner >= 0)
+        printf("robot %d wins (%s", o.winner, s2w_outcome_reason_name(o.reason));
+    else
+        printf("a draw (%s", s2w_outcome_reason_name(o.reason));
+    if (o.reason == S2W_OUTCOME_NEARER || o.reason == S2W_OUTCOME_EQUALLY_NEAR)
+        printf(": %d and %d cells left", o.path_left[0], o.path_left[1]);
+    printf(")\n");
 }
 
 static void print_picture(const S2wWorld *w) {
@@ -224,7 +297,10 @@ int main(int argc, char **argv) {
     static S2wMatchRound log; /* large: keep it off the stack */
     static LineBuffer consoles[S2W_MAX_ROBOTS];
     static Options o;
+    static S2wEntrant entrants[S2W_MAX_ROBOTS];
     S2wMatchConfig *config = &o.match;
+    std::vector<char> line;
+    FILE *replay = NULL;
     S2wMatch *match;
     char flash[S2W_MAX_ROBOTS][PATH_MAX];
     char error[8192];
@@ -245,6 +321,12 @@ int main(int argc, char **argv) {
                         "(see docs/building.md), or pass --no-sandbox.\n", error);
         return 1;
     }
+
+    for (int i = 0; i < robots && o.record != NULL; i++)
+        if (s2w_entrant_init(&entrants[i], NULL, o.elves[i], NULL, error, sizeof error) != 0) {
+            fprintf(stderr, "s2w-match: %s\n", error);
+            return 1;
+        }
 
     /* One flash image per robot, removed once the emulators have their copies. */
     if (tmp == NULL || tmp[0] == '\0')   tmp = "/tmp";
@@ -287,13 +369,37 @@ int main(int argc, char **argv) {
                distance[w->maze.start[0].y * w->maze.width + w->maze.start[0].x]);
     }
 
+    if (o.record != NULL) {
+        replay = fopen(o.record, "wb");
+        if (replay == NULL) {
+            fprintf(stderr, "s2w-match: cannot write %s: %s\n", o.record, strerror(errno));
+            s2w_match_close(match);
+            return 1;
+        }
+        s2w_replay_header(match, entrants, o.record_console, &line);
+        if (!record(replay, &line, o.record)) {
+            fclose(replay);
+            s2w_match_close(match);
+            return 1;
+        }
+    }
+
     /* Boot, then rounds; an emulator failure voids the match. */
     rc = s2w_match_boot(match, &log);
     for (;;) {
         const S2wWorld *w = s2w_match_world(match);
 
+        if (rc == S2W_MATCH_OK && replay != NULL) {
+            s2w_replay_round(match, &log, o.record_console, &line);
+            if (!record(replay, &line, o.record))   rc = S2W_MATCH_BAD_ARGUMENT;
+        }
         if (rc != S2W_MATCH_OK) {
-            fprintf(stderr, "s2w-match: the match is void: %s\n", s2w_match_error(match));
+            if (rc == S2W_MATCH_FAILED)
+                fprintf(stderr, "s2w-match: the match is void: %s\n", s2w_match_error(match));
+            if (replay != NULL) {
+                fclose(replay);
+                fprintf(stderr, "s2w-match: %s is incomplete\n", o.record);
+            }
             s2w_match_close(match);
             return 1;
         }
@@ -305,6 +411,8 @@ int main(int argc, char **argv) {
                 print_lines(log.round, i, &consoles[i], r->report->console, r->report->console_len);
             if (r->ran && o.trace && log.round > 0)
                 print_trace(log.round, i, r);
+            if (log.round > 0)
+                print_ability(log.round, i, r, w);
             if (w->robot[i].energy.empty_round == (int64_t)log.round && log.round > 0)
                 printf("[round %" PRIu32 "] robot %d is out of energy and shuts down\n", log.round, i);
             if (log.round > 0)
@@ -340,23 +448,27 @@ int main(int argc, char **argv) {
             printf(" (%" PRIu32 " cells travelled, %" PRIu32 " turns, %" PRIu32 " bumps)\n",
                    r->moves, r->turns, r->bumps);
             print_energy(&r->energy, config->world.energy.battery);
+            print_abilities(r);
             printf("  %" PRIu64 " instructions in %" PRIu32 " rounds (at most %" PRIu64
                    " in one; %" PRIu32 " rounds used the whole budget), %" PRIu64 " to boot\n",
                    s.instructions, s.rounds_run, s.peak_instructions, s.busy_rounds,
                    s.boot_instructions);
-            printf("  %" PRIu32 " readings, %" PRIu32 " moves asked for, %" PRIu32
-                   " bad lines, %" PRIu32 " reboots\n", s.senses, s.moves, s.bad_lines,
-                   s.guest_resets);
+            printf("  %" PRIu32 " readings, %" PRIu32 " moves and %" PRIu32 " abilities asked "
+                   "for, %" PRIu32 " bad lines, %" PRIu32 " reboots\n", s.senses, s.moves,
+                   s.abilities, s.bad_lines, s.guest_resets);
         }
-        if (robots == 2) {
-            int64_t a = w->robot[0].finished_round;
-            int64_t b = w->robot[1].finished_round;
-
-            if (a == b)   puts(a < 0 ? "nobody arrived" : "a tie");
-            else          printf("robot %d wins\n", (b < 0 || (a >= 0 && a < b)) ? 0 : 1);
-        }
+        if (robots == 2)   print_outcome(w);
         print_picture(w);
+        if (replay != NULL) {
+            s2w_replay_end(match, &line);
+            rc = record(replay, &line, o.record) ? 0 : 1;
+            if (fclose(replay) != 0 && rc == 0) {
+                fprintf(stderr, "s2w-match: cannot write %s\n", o.record);
+                rc = 1;
+            }
+            if (rc == 0)   printf("replay: %s\n", o.record);
+        }
     }
     s2w_match_close(match);
-    return 0;
+    return rc;
 }

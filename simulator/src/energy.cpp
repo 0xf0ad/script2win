@@ -5,7 +5,7 @@
  * charge. Without a battery (energy.battery = 0) use is still counted, but
  * nothing ever runs out.
  */
-#include "s2w/sim/world.h"
+#include "internal.h"
 
 /* a + b, stopping at INT64_MAX instead of overflowing. Both are >= 0. */
 static int64_t add_capped(int64_t a, int64_t b) {
@@ -28,24 +28,26 @@ void s2w_world_draw(S2wWorld *w, int robot, S2wEnergyUse use, int64_t amount) {
         e->battery -= amount;
     }
     switch (use) {
-    case S2W_USE_CPU:   booked = &e->cpu;     break;
-    case S2W_USE_MOTOR: booked = &e->motor;   break;
-    default:            booked = &e->sensors; break;
+    case S2W_USE_CPU:     booked = &e->cpu;       break;
+    case S2W_USE_MOTOR:   booked = &e->motor;     break;
+    case S2W_USE_SENSORS: booked = &e->sensors;   break;
+    default:              booked = &e->abilities; break;
     }
     *booked = add_capped(*booked, amount);
 }
 
-void s2w_world_spend_cpu(S2wWorld *w, int robot, uint64_t instructions) {
+int64_t s2w_instruction_price(const S2wWorld *w, uint64_t instructions) {
     int64_t price = w->config.energy.per_instruction;
-    int64_t amount;
 
     if (price == 0 || instructions == 0)
-        return;
+        return 0;
     if (instructions > (uint64_t)(INT64_MAX / price))
-        amount = INT64_MAX;
-    else
-        amount = (int64_t)instructions * price;
-    s2w_world_draw(w, robot, S2W_USE_CPU, amount);
+        return INT64_MAX;
+    return (int64_t)instructions * price;
+}
+
+void s2w_world_spend_cpu(S2wWorld *w, int robot, uint64_t instructions) {
+    s2w_world_draw(w, robot, S2W_USE_CPU, s2w_instruction_price(w, instructions));
 }
 
 bool s2w_world_has_power(const S2wWorld *w, int robot) {

@@ -60,7 +60,15 @@ it fits the firmware link.
   (`RobotStatus.battery`), and the prices once, when it starts
   (`MatchInfo`). Reading the battery level costs nothing.
 
-Abilities (Milestone 5) will add their own energy cost.
+* **Abilities** (Milestone 5) are charged when they are accepted: their own
+  energy, plus their instructions at the CPU price. The jammer instead costs
+  its energy in every round it broadcasts in. All of it is booked as
+  `abilities`, apart from CPU, motors and sensors.
+  [abilities.md](abilities.md) has the prices.
+
+Each robot's energy record (`S2wEnergy`) books every unit under one of these
+uses, so `battery + cpu + motor + sensors + abilities` is always the full
+charge; the tests check it after every match.
 
 ## Calibration
 
@@ -111,6 +119,8 @@ energy use without limiting it.
   `s2w_world_over`).
 * `simulator/src/world.cpp`: readings and motions charge as they happen, and a
   robot without power is refused.
+* `simulator/src/abilities.cpp`: abilities charge when they are accepted, the
+  jammer round by round.
 * `competition/src/match.cpp`: charges the instructions from each emulator
   report and stops running a robot without power.
 

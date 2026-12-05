@@ -55,7 +55,6 @@ build; not proven, and not tested across hosts.
 * The two starts differ (see the World simulator section). A tournament
   should play each pairing twice, with the slots swapped; that comes with
   Milestone 6.
-* Abilities are refused (`RESULT_UNAVAILABLE`) until Milestone 5.
 * The SDK, ESP-IDF's UART driver and the FreeRTOS tick cost about 11,000
   instructions per round in a loop that reads every round: about a ninth of the
   budget, and as many energy units. Every robot pays it, but it has not been
@@ -70,7 +69,7 @@ build; not proven, and not tested across hosts.
 * Nothing is recorded for replay yet (Milestone 6); `s2w-match --trace` prints
   the rounds, and `--print-config` the settings.
 * The explorer example's map fits mazes up to about 60 x 60 cells.
-* Firmware built against the Milestone 3 SDK (protocol 1) does not work with
+* Firmware built against an older SDK (protocol 1 or 2) does not work with
   this host; `s2w-match` says so. Rebuild it.
 
 ## Energy
@@ -88,6 +87,55 @@ build; not proven, and not tested across hosts.
   example robots ([energy.md](energy.md)) but not tuned by real competitions.
 * Native test agents pay for readings and motions but not for thinking.
 
+## Abilities
+
+See [abilities.md](abilities.md).
+
+* The effects are rules, not physics. Sound and radio pass through walls; the
+  jammer's signal falls with the square of the distance, with no walls or
+  reflections; the hammer does no lasting damage.
+* There is no health, and a robot is not told when it is hit.
+* An ability's instructions are taken from the user's next round instead of
+  being run as code: the chip has no such peripheral to emulate. Their price
+  is a fixed setting, not measured.
+* The defaults were chosen by reasoning and tried in a few dozen matches
+  between the example robots, not balanced over many competitions. In those
+  matches the saboteur's abilities cost the explorer up to 2.3 times as many
+  rounds, mostly through the speaker.
+* With more than two robots the hacker reports only the first other robot in
+  slot order. Matches have two robots at most today.
+* The saboteur example is a demonstration, not a strong player.
+
+## Replays and tournaments
+
+* A replay names its firmware by SHA-256 but not the QEMU build, ROMs,
+  bootloader or partition table it was played with. Checking it with
+  different ones may find a difference that is not a change to the replay.
+* A replay is not signed. Checking it shows whether the match it describes is
+  the one its settings and firmware play; the viewer shows whatever the file
+  says, checked or not.
+* Checking plays the whole match again, so it takes as long as the match.
+  Tournaments check every match by default and take twice as long.
+* A replay keeps at most `--record-console` bytes of each robot's console per
+  round (2048 by default). The rest is not in the file, but it is in the report
+  digest, so a change to it is still found when checking.
+* Only matches set up from settings can be checked: starts chosen with
+  `s2w_match_place()` (the tests use it) are not played again.
+* The viewer draws robots between cells as moving smoothly; the world only
+  knows which cell a robot is in and how many rounds its motion has left. The
+  hacker's line starts at the hacker's cell at the end of its round.
+* A replay of 2,000 rounds is about 700 KB, and its page holds it again, with
+  58 KB of viewer: a tournament of 60 full-length matches writes about 90 MB.
+* The viewer has been tried in Chromium only. It needs canvas and TextDecoder.
+* Tournaments are round robins of two-robot matches: *n* robots on *s* seeds
+  play *n*(*n* − 1)·*s* matches. There is no rating carried from one
+  tournament to the next.
+* A tournament folder can only be finished with exactly the same robots,
+  firmware, seeds, settings and console limit. `--standings` lists void
+  matches as not played: the reasons were printed when they were played.
+* The leaderboard shows seeds as JavaScript numbers, exact up to 2^53; the
+  files hold them exactly.
+
 ## World simulator
 
 * Grid model: robots sit in cells and turn in 90-degree steps. There is no
@@ -95,6 +143,6 @@ build; not proven, and not tested across hosts.
 * A robot blocks another robot's distance sensor at the edge of its cell, not
   at its body.
 * The radar ignores walls entirely; a real radio signal would be weakened by them.
-* No health yet. Doors, obstacles, traps and energy cells are not planned.
+* No health. Doors, obstacles, traps and energy cells are not planned.
 * Equal start distance means equal shortest-path length only. The turns on
   each path, and the maze around each start, differ.

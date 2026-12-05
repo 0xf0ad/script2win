@@ -41,10 +41,11 @@ scripts/build-firmware.sh path/to/your/project
 void        robot_init(void);                  /* waits for the match to start */
 SensorData  robot_read_sensors(void);          /* sleeps one round, returns fresh readings */
 void        robot_move(Movement movement);     /* returns at once */
-void        robot_use_ability(Ability ability);/* returns at once; refused for now */
+void        robot_use_ability(Ability ability);/* returns at once */
+HackReport  robot_get_hack_report(void);       /* the hacker's latest answer, at once */
 RobotStatus robot_get_status(void);            /* returns at once */
 void        robot_wait_round(void);            /* sleeps until the next round */
-MatchInfo   robot_get_info(void);              /* maze size, cell size, timing */
+MatchInfo   robot_get_info(void);              /* maze size, cell size, timing, prices */
 ```
 
 The header, `firmware/sdk/robot/include/robot.h`, documents every type.
@@ -54,8 +55,11 @@ The header, `firmware/sdk/robot/include/robot.h`, documents every type.
 | `Movement` | `MOVE_FORWARD`, `MOVE_BACKWARD`, `TURN_LEFT`, `TURN_RIGHT`, `STOP` |
 | `SensorData` | `front_mm`, `right_mm`, `back_mm`, `left_mm` (relative to the heading), `radar_mm` |
 | `RobotStatus` | `round`, `motion` (idle, moving, turning), `at_station`, `move_result`, `ability_result`, `battery`, `last_instructions` |
-| `ActionResult` | `RESULT_NONE`, `OK`, `BUSY`, `BUMPED`, `BLOCKED`, `INVALID`, `PENDING`, `UNAVAILABLE` |
-| `MatchInfo` | `cell_mm`, `maze_width`, `maze_height`, `move_rounds`, `turn_rounds`, `sensor_range_mm`, `ticks_per_round`, `battery_capacity`, `energy_per_instruction`, `energy_per_move`, `energy_per_turn`, `energy_per_reading` |
+| `Ability` | `ABILITY_NONE`, `ABILITY_SPEAKER`, `ABILITY_JAMMER`, `ABILITY_HAMMER`, `ABILITY_HACKER` |
+| `ActionResult` | `RESULT_NONE`, `OK`, `BUSY`, `BUMPED`, `BLOCKED`, `INVALID`, `PENDING`, `UNAVAILABLE`, `NO_ENERGY`, `COOLDOWN`, `MISSED`, `OUT_OF_RANGE` |
+| `MatchInfo` | `cell_mm`, `maze_width`, `maze_height`, `move_rounds`, `turn_rounds`, `sensor_range_mm`, `ticks_per_round`, `battery_capacity`, `energy_per_instruction`, `energy_per_move`, `energy_per_turn`, `energy_per_reading`, `abilities[]` |
+| `AbilityInfo` | `enabled`, `energy`, `instructions`, `cooldown_rounds`, `effect_rounds`, `range_mm`, `percent`, `self_percent` |
+| `HackReport` | `round` (when it arrived; 0 none yet), `found`, `ahead`, `right` (cells, relative to this robot), `heading` (0–3, relative) |
 
 The robot is never told its position or heading. It knows the maze's size, and
 works out the rest from its own moves and readings.
@@ -69,9 +73,9 @@ A match is a boot phase followed by rounds. In round *k*:
 2. The firmware runs for exactly one budget: 100,000 instruction slots
    (*ticks*), which is 51.2 ms of the emulated chip's time.
 3. At the end, the host reads what the firmware asked for, and the world
-   applies every robot's movement at once. Readings asked for in round *k* are
-   taken after that, so they show where the robots are at the start of round
-   *k + 1*.
+   applies every robot's movement and ability at once. Readings asked for in
+   round *k* are taken after that, so they show where the robots are at the
+   start of round *k + 1*.
 
 Consequences:
 
@@ -90,6 +94,9 @@ Consequences:
 * `RobotStatus.last_instructions` says how many instructions the firmware
   executed in the previous round. That number, against `ticks_per_round`,
   shows how much of its budget it is using.
+* An ability takes its `instructions` out of the next round's budget: after
+  `ABILITY_HACKER` (50,000 by default) the firmware gets 50,000 ticks instead
+  of 100,000.
 
 `robot_init()` returns in round 1. Boot comes before that: 4,000,000 ticks for
 ESP-IDF to start, of which it uses about 2,000,000. Anything the firmware does
@@ -123,7 +130,8 @@ how the prices were chosen). At the default prices, in units:
 | a set of readings | 10,000 | when `robot_read_sensors()` gets them |
 | one cell of travel | 50,000 | when the move starts |
 | a quarter turn | 25,000 | when the turn starts |
-| sleeping, `robot_get_status()`, a refused move | 0 | |
+| an ability | 205,000 to 1,050,000 | when it is accepted ([abilities.md](abilities.md)) |
+| sleeping, `robot_get_status()`, a refused move or ability | 0 | |
 
 A full battery holds 100,000,000. `RobotStatus.battery` is what is left at the
 start of the round, after paying for any readings delivered with it;
@@ -164,6 +172,26 @@ of one.
   made while still moving gets `RESULT_BUSY`.
 * The robot has finished when it reaches the station cell. It is not run again.
 
+## Abilities
+
+`robot_use_ability()` uses one of four sabotage abilities this round:
+`ABILITY_SPEAKER` scrambles nearby robots' distance sensors,
+`ABILITY_JAMMER` misleads their radar, `ABILITY_HAMMER` slows down a robot in
+the cell in front, and `ABILITY_HACKER` asks the station where the other robot
+is. [abilities.md](abilities.md) has the rules, the verdicts and the defaults;
+`MatchInfo.abilities[]` has the settings of the match being played.
+
+* The verdict comes at the start of the next round, in
+  `RobotStatus.ability_result`, like a move's. The last call in a round counts.
+* A robot can move and use an ability in the same round, but not start a move
+  while swinging the hammer: the move gets `RESULT_BUSY`.
+* The hacker's answer comes with its verdict. `robot_get_hack_report()`
+  returns it (its `round` is the round it arrived in) until the next one.
+* The robot is not told when it is hit: its readings go wrong, or its motions
+  take longer.
+
+The saboteur example uses all four.
+
 The full rules, including what happens when two robots want the same cell, are
 in [simulator.md](simulator.md).
 
@@ -171,12 +199,12 @@ in [simulator.md](simulator.md).
 
 * UART1 (pins 4 and 5) belongs to the SDK. Use UART0, the normal console, for
   your own output. Each round keeps at most 16 KB of console output and drops
-  the rest.
+  the rest. Replays keep the first 2048 bytes of it per round
+  ([replay.md](replay.md)), so in a tournament anyone who watches the match
+  reads what your robot prints.
 * Call the SDK from one task.
 * Only the CPU, memory, timers, UARTs and flash are usable. Wi-Fi, Bluetooth and
   most other peripherals are not emulated; see [qemu-research.md](qemu-research.md).
-* Abilities (`robot_use_ability`) are part of the API, but the game does not
-  have them yet: every one is refused with `RESULT_UNAVAILABLE`.
 * Each robot's hardware random number generator (`esp_random()`) has its own
   seed, fixed by the match seed and the robot's slot. Identical firmware in
   both slots therefore makes different random choices, which helps two copies
@@ -188,8 +216,10 @@ in [simulator.md](simulator.md).
 | Project | What it shows |
 |---|---|
 | `firmware/examples/wall_follower` | The smallest useful robot. Always arrives in a maze without loops; may circle forever in one with loops. |
-| `firmware/examples/explorer` | Maps the maze and heads for the nearest unexplored cell; arrives in any maze. It is the C version of the simulator's native explorer and makes the same moves. Its map fits mazes up to about 60 × 60 cells; at 80 × 80 it runs out of memory and says so. |
+| `firmware/examples/explorer` | Maps the maze and heads for the nearest unexplored cell; arrives in any maze. It is the C version of the simulator's native explorer and makes the same moves. Its map fits mazes up to about 60 × 60 cells; at 80 × 80 it runs out of memory and says so. The exploring is in the `maze_explorer` component (`firmware/examples/components`), which other robots can reuse. |
+| `firmware/examples/saboteur` | The explorer, steered by the radar toward the station, using all four abilities on the other robot: it hacks every 100 rounds, then uses the speaker or the jammer if the other robot is near, and the hammer when it blocks the way. Keeps a quarter of its battery for driving. |
 | `firmware/tests/sdk_check` | Test firmware: exercises each SDK call and reboots itself. |
+| `firmware/tests/ability_check` | Test firmware: uses every ability in a fixed order and prints what it reads, for two robots set face to face. |
 | `firmware/tests/hog` | Test firmware: spins on three tasks forever, to run its battery down. |
 
 ## The protocol
@@ -207,7 +237,7 @@ From the firmware, at most 63 characters per line:
 | `HELLO <version>` | The SDK started. The host answers with an `I` line and forgets earlier requests. |
 | `MOVE <movement> <seq>` | Movement 0–4 (as `Movement`), seq 0–65535. The last `MOVE` in a round counts. |
 | `SENSE` | Send readings at the start of the next round. |
-| `ABILITY <ability> <seq>` | Ability 0–4 (as `Ability`). |
+| `ABILITY <ability> <seq>` | Ability 0–4 (as `Ability`). The last `ABILITY` in a round counts. |
 
 A request counts in the round in which its newline arrives. The host ignores
 anything else (unknown, malformed or too long), counts it, and carries on.
@@ -217,11 +247,17 @@ From the host, at the start of a round:
 
 ```
 I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks> <battery> <per_instruction> <per_move> <per_turn> <per_reading>
+A <ability> <enabled> <energy> <instructions> <cooldown> <effect_rounds> <range_mm> <percent> <self_percent>
+H <found> <ahead> <right> <heading>
 R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result> <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
 ```
 
 * The `I` line comes only in the round after a `HELLO`. Its `<battery>` is the
   capacity, 0 for no limit.
+* Four `A` lines follow the `I` line, one per ability (1 to 4), as in
+  `AbilityInfo`; `<enabled>` is 0 or 1.
+* An `H` line comes in the round after an accepted `ABILITY_HACKER`, as in
+  `HackReport`; `<found>` is 0 or 1.
 * The `R` line comes every round, and is the last line.
 * The `R` line carries readings only in the round after a `SENSE`.
 * `battery` is the charge left at the start of the round, after paying for
@@ -233,7 +269,7 @@ R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result
 * Results use the `ActionResult` numbers. `RESULT_PENDING` (6) never appears
   on the wire.
 
-The protocol version is 2; version 1 (Milestone 3) had no energy fields. The
+The protocol version is 3; version 2 (Milestone 4) had no `A` or `H` lines,
+and version 1 (Milestone 3) no energy fields either. The
 SDK ignores an `I` line of another version, and `s2w-match` warns about a robot
-whose `HELLO` gives another version: rebuild it against `firmware/sdk`. All
-numbers fit in 31 bits.
+whose `HELLO` gives another version: rebuild it against `firmware/sdk`. Numbers fit in 31 bits; `ahead` and `right` may be negative.

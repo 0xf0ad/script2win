@@ -6,9 +6,10 @@
  * S2wAction each round; the world checks and applies every action, so no
  * controller can move through a wall or into another robot.
  *
- * Each round: s2w_world_observe() for every robot, collect one action per
- * robot, then s2w_world_step(). Everything is integer arithmetic driven by the
- * match seed, so the same seed, configuration and actions give the same world.
+ * Each round: s2w_world_observe() for every robot, collect one command per
+ * robot (a movement and an ability), then s2w_world_play(). Everything is
+ * integer arithmetic driven by the match seed, so the same seed,
+ * configuration and commands give the same world.
  */
 #ifndef S2W_SIM_WORLD_H
 #define S2W_SIM_WORLD_H
@@ -38,16 +39,34 @@ typedef enum {
     S2W_TURNING = 2,
 } S2wMotion;
 
-/* What happened to an action. */
+/* Sabotage abilities (docs/abilities.md); the same numbers as the firmware SDK's Ability. */
 typedef enum {
-    S2W_RESULT_NONE = 0,    /* no action yet, or STOP */
-    S2W_RESULT_OK = 1,      /* accepted: the motion has started (or finished) */
-    S2W_RESULT_BUSY = 2,    /* ignored: the robot was still moving or turning */
+    S2W_ABILITY_NONE = 0,
+    S2W_SPEAKER = 1, /* disrupts the distance sensors of robots within reach */
+    S2W_JAMMER = 2,  /* a signal stronger than the station's: misleads other robots' radar */
+    S2W_HAMMER = 3,  /* hits a robot in the cell in front: it slows down a lot, the user a little */
+    S2W_HACKER = 4,  /* asks the station where the other robot is */
+} S2wAbility;
+
+#define S2W_ABILITY_COUNT 5 /* S2W_ABILITY_NONE included, so an S2wAbility indexes arrays */
+
+/* "speaker", "jammer", "hammer", "hacker"; "none" for 0, NULL for anything else. */
+const char *s2w_ability_name(int ability);
+
+/* What happened to a movement or an ability. */
+typedef enum {
+    S2W_RESULT_NONE = 0,    /* nothing asked for yet, STOP or S2W_ABILITY_NONE */
+    S2W_RESULT_OK = 1,      /* accepted: the motion has started (or finished), the ability worked */
+    S2W_RESULT_BUSY = 2,    /* ignored: still moving or turning, or swinging the hammer */
     S2W_RESULT_BUMPED = 3,  /* refused: a wall is in the way */
     S2W_RESULT_BLOCKED = 4, /* refused: another robot is in, or entering, that cell */
-    S2W_RESULT_INVALID = 5, /* not an S2wAction */
-    /* 6 and 7 are taken by the firmware link (pending, unavailable). */
-    S2W_RESULT_NO_ENERGY = 8, /* refused: the battery is empty */
+    S2W_RESULT_INVALID = 5, /* not an S2wAction or an S2wAbility */
+    /* 6 is the firmware link's: pending. */
+    S2W_RESULT_UNAVAILABLE = 7,  /* refused: this ability is switched off in this match */
+    S2W_RESULT_NO_ENERGY = 8,    /* refused: the battery is empty */
+    S2W_RESULT_COOLDOWN = 9,     /* refused: the ability was used too recently */
+    S2W_RESULT_MISSED = 10,      /* used and paid for, but no robot was within reach */
+    S2W_RESULT_OUT_OF_RANGE = 11, /* refused: the hacker cannot hear the station */
 } S2wResult;
 
 /*
@@ -69,8 +88,26 @@ typedef struct S2wEnergy {
     int64_t cpu;
     int64_t motor;
     int64_t sensors;
+    int64_t abilities;   /* their energy prices, their instructions and the jammer's drain */
     int64_t empty_round; /* the round the battery ran out in; -1 while it has charge */
 } S2wEnergy;
+
+/*
+ * One ability's rules. Not every field applies to every ability; the unused
+ * ones are 0. Energy is in the units of S2wEnergyConfig.
+ */
+typedef struct S2wAbilityConfig {
+    bool enabled;
+    int64_t energy;   /* charged when used; the jammer: each round it broadcasts in */
+    int64_t compute;  /* instructions it runs on the user's CPU: they come out of the user's
+                         next round and are charged like any instruction */
+    int cooldown;     /* rounds from one use to the next, at least 1 */
+    int rounds;       /* how long its effect lasts (not the hacker) */
+    int range_mm;     /* the speaker's reach, in a straight line */
+    int percent;      /* jammer: signal strength, in % of the station's;
+                         hammer: how much longer the victim's motions take */
+    int self_percent; /* hammer: how much longer the user's own motions take */
+} S2wAbilityConfig;
 
 typedef struct S2wWorldConfig {
     S2wMazeConfig maze;
@@ -83,6 +120,7 @@ typedef struct S2wWorldConfig {
     int radar_range_mm;    /* 0: the station is heard everywhere */
     int radar_noise_mm;
     S2wEnergyConfig energy;
+    S2wAbilityConfig ability[S2W_ABILITY_COUNT]; /* indexed by S2wAbility; [0] is unused */
 } S2wWorldConfig;
 
 /* Four distance readings, relative to the robot's heading, and the radar. */
@@ -96,6 +134,20 @@ typedef struct S2wSensors {
 
 #define S2W_NO_READING (-1) /* nothing within range */
 
+/*
+ * What the station told a hacker: where the other robot was at the end of
+ * the round the hacker was used in, relative to the hacker's own cell and
+ * heading then. A robot that has reached the station is no longer listed.
+ */
+typedef struct S2wHackReport {
+    uint32_t round; /* the round the hacker was used in; 0: never */
+    bool found;     /* another robot was in the maze; the rest is 0 if not */
+    int ahead;      /* cells ahead of the hacker; negative: behind */
+    int right;      /* cells to its right; negative: to its left */
+    int heading;    /* the other robot's heading, relative to the hacker's: 0 the same way,
+                       1 to its right, 2 the opposite way, 3 to its left */
+} S2wHackReport;
+
 /* Everything a controller is told at the start of a round. */
 typedef struct S2wObservation {
     S2wSensors sensors;
@@ -104,6 +156,7 @@ typedef struct S2wObservation {
     bool at_station;
     uint32_t round;
     int64_t battery;       /* energy left; -1 if the world has no battery */
+    S2wHackReport hack;    /* the latest; new when hack.round is the round just played */
 } S2wObservation;
 
 typedef struct S2wRobot {
@@ -118,6 +171,20 @@ typedef struct S2wRobot {
     uint32_t turns;          /* quarter turns made */
     S2wEnergy energy;
     S2wRng sensor_rng;
+
+    /* Abilities. Rounds are numbered from 1; an effect "up to" round 0 is none. */
+    uint32_t ready_round[S2W_ABILITY_COUNT]; /* the first round each can be used in again */
+    uint32_t used[S2W_ABILITY_COUNT];   /* accepted uses */
+    uint32_t landed[S2W_ABILITY_COUNT]; /* effects on other robots: robots disrupted or hit,
+                                           radar readings jammed, robots located */
+    uint32_t jam_from;        /* its jammer broadcasts from this round ... */
+    uint32_t jam_until;       /* ... up to this one */
+    uint32_t disrupted_until; /* a speaker scrambles its distance readings up to this round */
+    uint32_t slowed_until;    /* hit by a hammer: slowed a lot up to this round */
+    uint32_t burdened_until;  /* swung its own hammer: slowed a little up to this round */
+    int64_t compute_due;      /* instructions its last ability takes from the round now starting */
+    S2wHackReport hack;
+    S2wRng disrupt_rng;       /* what its scrambled distance sensors read */
 } S2wRobot;
 
 /*
@@ -134,8 +201,9 @@ typedef struct S2wWorld {
 } S2wWorld;
 
 /*
- * Defaults: a 15 x 15 maze, two robots, 200 mm cells, 4 rounds per cell, and
- * a battery of 100,000,000 units (see docs/energy.md).
+ * Defaults: a 15 x 15 maze, two robots, 200 mm cells, 4 rounds per cell, a
+ * battery of 100,000,000 units (see docs/energy.md) and all four abilities
+ * (see docs/abilities.md).
  */
 void s2w_world_config_init(S2wWorldConfig *config);
 
@@ -144,31 +212,52 @@ int s2w_world_init(S2wWorld *world, const S2wWorldConfig *config, char *error,
                    size_t error_size);
 
 /*
- * Puts a robot somewhere else, idle, with a full battery and its counters
- * reset (for tests and custom starts). Returns false if the pose is outside
- * the maze or taken.
+ * Puts a robot somewhere else, idle, with a full battery, no ability in use
+ * or in effect, and its counters reset (for tests and custom starts).
+ * Returns false if the pose is outside the maze or taken.
  */
 bool s2w_world_place(S2wWorld *world, int robot, S2wPose pose);
 
 /*
  * Reads the robot's sensors now, drawing noise from its sensor stream, and
- * charges one reading. A robot without power reads S2W_NO_READING everywhere
- * and is charged nothing.
+ * charges one reading. A speaker's disruption scrambles the four distances;
+ * other robots' jammers add to the station's signal on the radar. A robot
+ * without power reads S2W_NO_READING everywhere and is charged nothing.
  */
 void s2w_world_sense(S2wWorld *world, int robot, S2wSensors *sensors);
 
 /* Sensors plus status: what the robot's controller gets this round. */
 void s2w_world_observe(S2wWorld *world, int robot, S2wObservation *observation);
 
+/* What one robot asks for in one round. */
+typedef struct S2wCommand {
+    S2wAction action;
+    int ability; /* an S2wAbility; anything else is S2W_RESULT_INVALID */
+} S2wCommand;
+
+/* What happened to it. */
+typedef struct S2wVerdict {
+    S2wResult action;
+    S2wResult ability;
+} S2wVerdict;
+
 /*
- * Applies one action per robot (actions[0 .. robot_count-1]) and advances one
- * round. Writes what happened to each action into `results` (may be NULL).
- * Moves and turns are charged when they start. A robot without power gets
+ * Applies one command per robot (commands[0 .. robot_count-1]) and advances
+ * one round. Writes what happened into `verdicts` (may be NULL).
+ *
+ * Every command is judged on the state at the start of the round, and every
+ * effect starts in the next round, so the robots' commands do not depend on
+ * one another and robot numbers do not matter. The one exception: when two
+ * robots ask for the same cell, world->priority's robot gets it, and the
+ * priority passes to the other robot; a seeded coin picks the first winner.
+ *
+ * Moves, turns and abilities are charged in the round they are accepted, the
+ * jammer at the end of each round it broadcast in. A robot without power gets
  * S2W_RESULT_NO_ENERGY, but a motion it started before still finishes.
- * Robot numbers matter in one case only: when two robots ask for the same
- * cell in the same round, world->priority's robot gets it, and the priority
- * passes to the other robot. A seeded coin picks the first winner.
  */
+void s2w_world_play(S2wWorld *world, const S2wCommand *commands, S2wVerdict *verdicts);
+
+/* s2w_world_play() with movements only: no robot uses an ability. */
 void s2w_world_step(S2wWorld *world, const S2wAction *actions, S2wResult *results);
 
 /* ---- energy (energy.cpp) ------------------------------------------------ */
@@ -184,6 +273,7 @@ typedef enum {
     S2W_USE_CPU = 0,
     S2W_USE_MOTOR = 1,
     S2W_USE_SENSORS = 2,
+    S2W_USE_ABILITIES = 3,
 } S2wEnergyUse;
 
 /*

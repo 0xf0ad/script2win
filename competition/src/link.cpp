@@ -114,6 +114,22 @@ size_t s2w_link_format_info(const S2wLinkInfo *i, char *out, size_t size) {
     return fitted(n, size);
 }
 
+size_t s2w_link_format_ability(int ability, const S2wAbilityConfig *a, char *out,
+                               size_t size) {
+    int n = snprintf(out, size, "A %d %d %" PRId64 " %" PRId64 " %d %d %d %d %d\n", ability,
+                     a->enabled ? 1 : 0, a->energy, a->compute, a->cooldown, a->rounds,
+                     a->range_mm, a->percent, a->self_percent);
+
+    return fitted(n, size);
+}
+
+size_t s2w_link_format_hack(const S2wHackReport *h, char *out, size_t size) {
+    int n = snprintf(out, size, "H %d %d %d %d\n", h->found ? 1 : 0, h->ahead, h->right,
+                     h->heading);
+
+    return fitted(n, size);
+}
+
 size_t s2w_link_format_status(const S2wLinkStatus *s, char *out, size_t size) {
     int n = snprintf(out, size,
                      "R %" PRIu32 " %d %d %" PRId64 " %" PRIu64 " %" PRIu32 " %d %" PRIu32 " %d",

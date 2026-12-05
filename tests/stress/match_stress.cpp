@@ -2,9 +2,12 @@
  * Plays the same two-robot match many times, several at once to load the
  * host, and counts the matches that differ from the first in any round.
  *
- *   match_stress [runs] [parallel matches] [seed]
+ *   match_stress [runs] [parallel matches] [seed] [race | sabotage]
  *
- * The explorer races the wall follower (firmware/examples) in a 9 x 9 maze.
+ * race (the default): the explorer races the wall follower (firmware/examples)
+ * in a 9 x 9 maze with one path. sabotage: two saboteurs, in a 9 x 9 maze with
+ * loops, using all four abilities on each other.
+ *
  * Each match runs its two robots' emulators at the same time, so `parallel`
  * matches keep 2 x parallel QEMU processes busy. What is compared: every
  * round's report digest for both robots (instructions, virtual time and all
@@ -103,10 +106,16 @@ static void *worker(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    static const char *const elves[2] = {
+    static const char *const race[2] = {
         S2W_SOURCE_DIR "/firmware/examples/explorer/build/explorer.elf",
         S2W_SOURCE_DIR "/firmware/examples/wall_follower/build/wall_follower.elf",
     };
+    static const char *const sabotage[2] = {
+        S2W_SOURCE_DIR "/firmware/examples/saboteur/build/saboteur.elf",
+        S2W_SOURCE_DIR "/firmware/examples/saboteur/build/saboteur.elf",
+    };
+    const char *pair = argc > 4 ? argv[4] : "race";
+    const char *const *elves = strcmp(pair, "sabotage") == 0 ? sabotage : race;
     long cpus = sysconf(_SC_NPROCESSORS_ONLN);
     int jobs = argc > 2 ? atoi(argv[2]) : (int)(cpus > 1 ? cpus / 2 : 1);
     const char *tmp = getenv("TMPDIR");
@@ -115,8 +124,9 @@ int main(int argc, char **argv) {
     int status = 0;
 
     total_runs = argc > 1 ? atoi(argv[1]) : 24;
-    if (total_runs < 1 || jobs < 1) {
-        fprintf(stderr, "usage: match_stress [runs] [parallel matches] [seed]\n");
+    if (total_runs < 1 || jobs < 1 ||
+        (strcmp(pair, "race") != 0 && strcmp(pair, "sabotage") != 0)) {
+        fprintf(stderr, "usage: match_stress [runs] [parallel matches] [seed] [race | sabotage]\n");
         return 2;
     }
     if (tmp == NULL || tmp[0] == '\0')
@@ -126,7 +136,7 @@ int main(int argc, char **argv) {
     config.seed = argc > 3 ? strtoull(argv[3], NULL, 10) : 2;
     config.world.maze.width = 9;
     config.world.maze.height = 9;
-    config.world.maze.loop_percent = 0;
+    config.world.maze.loop_percent = elves == sabotage ? 10 : 0;
     config.robot_count = 2;
     config.emu.qemu = S2W_DEFAULT_QEMU;
     config.emu.rom_dir = S2W_DEFAULT_ROM_DIR;
@@ -166,8 +176,8 @@ int main(int argc, char **argv) {
         }
         for (size_t j = 0; j < threads.size(); j++)
             pthread_join(threads[j], NULL);
-        printf("%d of %d matches differed (%zu at once, %zu rounds each, seed %" PRIu64 ")",
-               diverged, total_runs, threads.size(), (reference.size() - 1) / 2 - 1,
+        printf("%d of %d matches differed (%s, %zu at once, %zu rounds each, seed %" PRIu64 ")",
+               diverged, total_runs, pair, threads.size(), (reference.size() - 1) / 2 - 1,
                config.seed);
         if (failed > 0)
             printf(", %d failed", failed);

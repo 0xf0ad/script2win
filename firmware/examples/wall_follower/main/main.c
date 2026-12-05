@@ -14,13 +14,16 @@
  * A wall right next to the robot reads half a cell (plus noise); the next
  * one along reads at least one and a half. One cell tells them apart.
  */
-static bool wall_near(int32_t mm, int cell_mm)
-{
+static bool wall_near(int32_t mm, int cell_mm) {
     return mm != SENSOR_NO_READING && mm < cell_mm;
 }
 
-void app_main(void)
-{
+/*
+ * The robot's program: one move per round. It turns right wherever the right
+ * is open (and then drives into the opening), else goes straight, else turns
+ * left. It never returns.
+ */
+void app_main(void) {
     robot_init();
     MatchInfo info = robot_get_info();
     bool must_advance = false; /* just turned toward an opening: drive into it */

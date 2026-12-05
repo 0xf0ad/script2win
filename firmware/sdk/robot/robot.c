@@ -31,12 +31,14 @@ static bool s_have_info;
 static bool s_new_sensors;     /* readings arrived since the last SENSE */
 static uint16_t s_move_seq;    /* number of the latest MOVE sent; 0 = none */
 static uint16_t s_ability_seq;
+static HackReport s_hack;      /* the latest answer to a hacker ... */
+static HackReport s_hack_next; /* ... and one that arrived ahead of its round's R line */
+static bool s_hack_waiting;
 
 /* ---- parsing host lines ------------------------------------------------- */
 
 /* Reads one space-separated decimal integer at *p. */
-static bool parse_int(const char **p, int32_t *out)
-{
+static bool parse_int(const char **p, int32_t *out) {
     const char *s = *p;
     bool negative = false;
     int32_t v = 0;
@@ -63,8 +65,7 @@ static bool parse_int(const char **p, int32_t *out)
 }
 
 /* Reads up to `max` integers; returns how many were read. */
-static int parse_fields(const char *s, int32_t *out, int max)
-{
+static int parse_fields(const char *s, int32_t *out, int max) {
     int n = 0;
 
     while (n < max && parse_int(&s, &out[n])) {
@@ -76,23 +77,21 @@ static int parse_fields(const char *s, int32_t *out, int max)
     return *s == '\0' ? n : -1; /* trailing junk: reject the line */
 }
 
-static bool valid_result(int32_t r)
-{
-    return r >= RESULT_NONE && r <= RESULT_UNAVAILABLE && r != RESULT_PENDING;
+static bool valid_result(int32_t r) {
+    return r >= RESULT_NONE && r <= RESULT_OUT_OF_RANGE && r != RESULT_PENDING;
 }
 
 /*
  * I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
  *   <battery> <per_instruction> <per_move> <per_turn> <per_reading>
  */
-static void on_info(const char *s)
-{
+static void on_info(const char *s) {
     int32_t f[13];
 
-    if (parse_fields(s, f, 13) != 13 || f[0] != ROBOT_PROTOCOL_VERSION) {
+    if (parse_fields(s, f, 13) != 13 || f[0] != ROBOT_PROTOCOL_VERSION)
         return;
-    }
-    s_info.cell_mm = f[1];
+
+        s_info.cell_mm = f[1];
     s_info.maze_width = f[2];
     s_info.maze_height = f[3];
     s_info.move_rounds = f[4];
@@ -108,12 +107,44 @@ static void on_info(const char *s)
     s_info_round = s_rounds;
 }
 
+/* A <ability> <enabled> <energy> <compute> <cooldown> <rounds> <range_mm> <percent> <self> */
+static void on_ability(const char *s) {
+    int32_t f[9];
+    AbilityInfo *a;
+
+    if (parse_fields(s, f, 9) != 9 || f[0] <= ABILITY_NONE || f[0] >= ABILITY_COUNT)
+        return;
+
+    a = &s_info.abilities[f[0]];
+    a->enabled = f[1] != 0;
+    a->energy = f[2];
+    a->instructions = f[3];
+    a->cooldown_rounds = f[4];
+    a->effect_rounds = f[5];
+    a->range_mm = f[6];
+    a->percent = f[7];
+    a->self_percent = f[8];
+}
+
+/* H <found> <ahead> <right> <heading>: it belongs to the R line that follows. */
+static void on_hack(const char *s) {
+    int32_t f[4];
+
+    if (parse_fields(s, f, 4) != 4) {
+        return;
+    }
+    s_hack_next.found = f[0] != 0;
+    s_hack_next.ahead = f[1];
+    s_hack_next.right = f[2];
+    s_hack_next.heading = f[3];
+    s_hack_waiting = true;
+}
+
 /*
  * R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result>
  *   <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
  */
-static void on_round(const char *s)
-{
+static void on_round(const char *s) {
     int32_t f[14];
     int n = parse_fields(s, f, 14);
 
@@ -127,12 +158,10 @@ static void on_round(const char *s)
     s_status.battery = f[3];
     s_status.last_instructions = (uint32_t)f[4];
     /* A verdict counts only for the request this firmware sent last. */
-    if (s_move_seq != 0 && f[5] == s_move_seq) {
+    if (s_move_seq != 0 && f[5] == s_move_seq)
         s_status.move_result = (ActionResult)f[6];
-    }
-    if (s_ability_seq != 0 && f[7] == s_ability_seq) {
+    if (s_ability_seq != 0 && f[7] == s_ability_seq)
         s_status.ability_result = (ActionResult)f[8];
-    }
     if (n == 14) {
         s_sensors.front_mm = f[9];
         s_sensors.right_mm = f[10];
@@ -141,21 +170,23 @@ static void on_round(const char *s)
         s_sensors.radar_mm = f[13];
         s_new_sensors = true;
     }
+    if (s_hack_waiting) {
+        s_hack = s_hack_next;
+        s_hack.round = s_status.round;
+        s_hack_waiting = false;
+    }
     s_rounds++;
 }
 
-static void on_line(const char *line)
-{
-    if (line[0] == 'R' && line[1] == ' ') {
-        on_round(line + 2);
-    } else if (line[0] == 'I' && line[1] == ' ') {
-        on_info(line + 2);
-    }
+static void on_line(const char *line) {
+    if (line[0] == 'R' && line[1] == ' ')      on_round(line + 2);
+    else if (line[0] == 'I' && line[1] == ' ') on_info(line + 2);
+    else if (line[0] == 'A' && line[1] == ' ') on_ability(line + 2);
+    else if (line[0] == 'H' && line[1] == ' ') on_hack(line + 2);
     /* Anything else is ignored. */
 }
 
-static void feed(const uint8_t *data, int n)
-{
+static void feed(const uint8_t *data, int n) {
     for (int i = 0; i < n; i++) {
         char c = (char)data[i];
 
@@ -180,8 +211,7 @@ static void feed(const uint8_t *data, int n)
  * Handles everything that has arrived. If nothing has and `block` is set,
  * sleeps until something does (the CPU idles meanwhile).
  */
-static void pump(bool block)
-{
+static void pump(bool block) {
     uint8_t buf[64];
     size_t avail = 0;
 
@@ -209,8 +239,7 @@ static void pump(bool block)
 /* ---- sending requests --------------------------------------------------- */
 
 /* Appends the decimal digits of v at p; returns the new end. */
-static char *put_uint(char *p, uint32_t v)
-{
+static char *put_uint(char *p, uint32_t v) {
     char digits[10];
     int n = 0;
 
@@ -225,8 +254,7 @@ static char *put_uint(char *p, uint32_t v)
 }
 
 /* Sends "<word> <a> <b>\n"; b is left out if negative. */
-static void send(const char *word, uint32_t a, int32_t b)
-{
+static void send(const char *word, uint32_t a, int32_t b) {
     char line[32];
     size_t len = strlen(word);
     char *p = line;
@@ -243,17 +271,14 @@ static void send(const char *word, uint32_t a, int32_t b)
     uart_write_bytes(LINK, line, (size_t)(p - line));
 }
 
-static void ensure_started(void)
-{
-    if (!s_started) {
+static void ensure_started(void) {
+    if (!s_started)
         robot_init();
-    }
 }
 
 /* ---- the API ------------------------------------------------------------ */
 
-void robot_init(void)
-{
+void robot_init(void) {
     if (!s_installed) {
         const uart_config_t cfg = {
             .baud_rate = 921600,
@@ -272,6 +297,8 @@ void robot_init(void)
 
     /* A fresh session: the host forgets earlier requests when it sees HELLO. */
     memset(&s_status, 0, sizeof s_status);
+    memset(&s_hack, 0, sizeof s_hack);
+    s_hack_waiting = false;
     s_move_seq = 0;
     s_ability_seq = 0;
     s_have_info = false;
@@ -285,54 +312,52 @@ void robot_init(void)
     s_started = true;
 }
 
-SensorData robot_read_sensors(void)
-{
+SensorData robot_read_sensors(void) {
     ensure_started();
     pump(false); /* older lines first, so the next readings are the reply */
     s_new_sensors = false;
     uart_write_bytes(LINK, "SENSE\n", 6);
-    while (!s_new_sensors) {
+    while (!s_new_sensors)
         pump(true);
-    }
     return s_sensors;
 }
 
-void robot_move(Movement movement)
-{
+void robot_move(Movement movement) {
     ensure_started();
     s_move_seq = (uint16_t)(s_move_seq % 65535u + 1u);
     send("MOVE", (uint32_t)movement, s_move_seq);
     s_status.move_result = RESULT_PENDING;
 }
 
-void robot_use_ability(Ability ability)
-{
+void robot_use_ability(Ability ability) {
     ensure_started();
     s_ability_seq = (uint16_t)(s_ability_seq % 65535u + 1u);
     send("ABILITY", (uint32_t)ability, s_ability_seq);
     s_status.ability_result = RESULT_PENDING;
 }
 
-RobotStatus robot_get_status(void)
-{
+HackReport robot_get_hack_report(void) {
+    ensure_started();
+    pump(false);
+    return s_hack;
+}
+
+RobotStatus robot_get_status(void) {
     ensure_started();
     pump(false);
     return s_status;
 }
 
-void robot_wait_round(void)
-{
+void robot_wait_round(void) {
     uint32_t seen;
 
     ensure_started();
     seen = s_rounds;
-    while (s_rounds == seen) {
+    while (s_rounds == seen)
         pump(true);
-    }
 }
 
-MatchInfo robot_get_info(void)
-{
+MatchInfo robot_get_info(void) {
     ensure_started();
     return s_info;
 }

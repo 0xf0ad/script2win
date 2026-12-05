@@ -12,11 +12,16 @@
  * Host -> firmware, at the start of a round:
  *   I <version> <cell_mm> <width> <height> <move_rounds> <turn_rounds> <range_mm> <ticks>
  *     <battery> <per_instruction> <per_move> <per_turn> <per_reading>
+ *   A <ability> <enabled> <energy> <compute> <cooldown> <rounds> <range_mm> <percent>
+ *     <self_percent>
+ *   H <found> <ahead> <right> <heading>
  *   R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result>
  *     <ability_seq> <ability_result> [<front> <right> <back> <left> <radar>]
  *
- * The I line answers HELLO. The R line comes every round and is always the
- * last; the readings are on it only after a SENSE.
+ * The I line and four A lines (abilities 1 to 4) answer HELLO. An H line, the
+ * station's answer to a hacker, comes the round after one was used. The R
+ * line comes every round and is always the last; the readings are on it only
+ * after a SENSE.
  */
 #ifndef S2W_MATCH_LINK_H
 #define S2W_MATCH_LINK_H
@@ -26,12 +31,9 @@
 
 #include "s2w/sim/world.h"
 
-#define S2W_LINK_VERSION 2
+#define S2W_LINK_VERSION 3
 #define S2W_LINK_LINE_MAX 63 /* longest request, newline excluded; longer ones are dropped */
 #define S2W_LINK_SEQ_MAX 65535u
-
-/* A result code beyond the world's S2wResult: an ability that does not exist yet. */
-#define S2W_LINK_UNAVAILABLE 7
 
 /* Everything one robot asked for in one round. A HELLO cancels the requests before it. */
 typedef struct S2wRequests {
@@ -74,7 +76,7 @@ typedef struct S2wLinkInfo {
     S2wEnergyConfig energy;  /* battery 0: no battery */
 } S2wLinkInfo;
 
-/* The R line. Results are S2wResult values or S2W_LINK_UNAVAILABLE. */
+/* The R line. Results are S2wResult values. */
 typedef struct S2wLinkStatus {
     uint32_t round;
     S2wMotion motion;
@@ -94,6 +96,9 @@ typedef struct S2wLinkStatus {
  * if `size` is too small.
  */
 size_t s2w_link_format_info(const S2wLinkInfo *info, char *out, size_t size);
+size_t s2w_link_format_ability(int ability, const S2wAbilityConfig *config, char *out,
+                               size_t size);
+size_t s2w_link_format_hack(const S2wHackReport *report, char *out, size_t size);
 size_t s2w_link_format_status(const S2wLinkStatus *status, char *out, size_t size);
 
 #endif

@@ -3,7 +3,7 @@
 ```
  robot firmware (ESP32-C3)        competition/: S2wMatch            simulator/
  ┌────────────────────────┐ UART1 ┌────────────────────────┐       ┌──────────────┐
- │ participant code       │ lines │ per robot:             │ step  │ S2wWorld     │
+ │ participant code       │ lines │ per robot:             │ play  │ S2wWorld     │
  │ SDK (firmware/sdk)     │◄─────►│   S2wEmu + link reader │──────►│ maze, robots │
  │ ESP-IDF, FreeRTOS      │       │ rounds, boot, verdicts │ sense │ sensors      │
  └────────────────────────┘       └────────────────────────┘       └──────────────┘
@@ -17,13 +17,17 @@ Three layers, each usable without the one above it:
   instruction slots and carries bytes in and out of its UART1. Knows nothing
   about mazes. Described below.
 * **World simulator** (`simulator/`, see [simulator.md](simulator.md)): the
-  maze, the robots, their batteries ([energy.md](energy.md)) and the rules.
-  Knows nothing about QEMU.
+  maze, the robots, their batteries ([energy.md](energy.md)), their abilities
+  ([abilities.md](abilities.md)) and the rules. Knows nothing about QEMU.
 * **Competition** (`competition/`): the only code that knows both. `S2wMatch`
   gives each robot its own emulator, translates between the UART1 text protocol
   and the world, charges each robot for the instructions it executed, and
   plays the rounds. It also reads the settings file
   ([configuration.md](configuration.md)). `s2w-match` is its command line.
+  On top of it, replays record a match and play it again to check it
+  ([replay.md](replay.md)), and `s2w-tournament` runs round robins
+  ([tournament.md](tournament.md)). The viewer (`viewer/viewer.html`) draws
+  replays and leaderboards from the files alone; it is compiled into the tools.
 
 Firmware sees only the SDK, `robot.h`; [firmware-sdk.md](firmware-sdk.md) is
 the participant's guide and defines the protocol.
@@ -37,15 +41,17 @@ the participant's guide and defines the protocol.
    ESP-IDF starts, and the SDK sends `HELLO`. The world does not move. The
    instructions executed are charged to each robot's battery.
 3. **Rounds.** For each robot that is still racing and has power:
-   * send its lines for this round: an `I` line after a `HELLO`, then the `R`
-     line (status and battery, and readings if it sent `SENSE` last round;
-     the readings are charged now);
-   * run exactly `round_ticks` (100,000);
+   * send its lines for this round: an `I` line and the four `A` lines after
+     a `HELLO`, an `H` line after a hacker, then the `R` line (status and
+     battery, and readings if it sent `SENSE` last round; the readings are
+     charged now);
+   * run exactly `round_ticks` (100,000), less the instructions of an
+     ability it used in the round before;
    * charge the instructions it executed, and read the requests it wrote.
 
-   Then one `s2w_world_step()` applies every robot's movement together and
-   charges the moves and turns it starts. Readings asked for in this round
-   are taken after the step, when the next round's lines are formatted.
+   Then one `s2w_world_play()` applies every robot's movement and ability
+   together, and charges what it starts. Readings asked for in this round
+   are taken after that, when the next round's lines are formatted.
 4. **End.** The match ends when no robot can still arrive (each has reached
    the station or has no power and stands still), or after `max_rounds`.
 
@@ -58,7 +64,7 @@ of adding up.
 
 This cannot change results, because nothing passes between the robots during
 a round. Each one's input is fixed before any of them runs: the world does not
-change until the step, and each robot's sensor noise comes from its own
+change until it plays the round, and each robot's sensor noise comes from its own
 stream. Each emulator is deterministic given its inputs, and the world sees
 only the requests. Every robot gets the same budget, battery and prices, and
 its slot number matters only in the contested-cell rule
