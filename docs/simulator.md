@@ -42,8 +42,8 @@ while (!s2w_world_over(&world) && world.round < 2000) {
 }
 ```
 
-With two robots, observe both, then pass both actions to one
-`s2w_world_step` call. `s2w_world_play` does the same with an `S2wCommand`
+With more robots, observe each, then pass every action to one
+`s2w_world_step` call, in robot order. `s2w_world_play` does the same with an `S2wCommand`
 per robot, a movement and an ability, and returns an `S2wVerdict` for each;
 `s2w_world_step` is `s2w_world_play` without abilities.
 
@@ -72,14 +72,20 @@ same order as the firmware SDK's `Movement`.
   perfect maze: exactly one path between any two cells. `loop_percent` then
   knocks down that share of the remaining walls to make loops.
 * **The station** is in a random cell.
-* **The starts** are two different random cells at the same shortest-path
-  distance from the station, each facing a random open passage.
-* **Which distance:** the largest distance that at least two cells share,
-  scaled by `start_percent` (default 100%: as far apart from the station as
-  possible). It is the largest shared distance at or below that value, or the
-  smallest shared distance if none is.
+* **The starts** are one different random cell per robot (two for a
+  single robot, so its maze is a two-robot maze), all at the same
+  shortest-path distance from the station, each facing a random open passage.
+  A world has 1 to 8 robots (`S2W_MAX_ROBOTS`).
+* **Which distance:** the largest distance that at least as many cells as
+  there are starts share, scaled by `start_percent` (default 100%: as far
+  apart from the station as possible). It is the largest such distance at or
+  below that value, or the smallest if none is. A maze too small to hold that
+  many equally far cells is refused, with a message saying so.
+* With two robots the maze is the same as before there could be more: the
+  same draws in the same order, and the same digest. More starts are drawn
+  after the first two.
 
-What is equal for both robots is the length of the shortest path. The rest is
+What is equal for every robot is the length of the shortest path. The rest is
 not: the maze around each start, the number of turns on each path, the
 initial heading, and therefore the radar reading at the start.
 
@@ -108,13 +114,17 @@ a round.
   entering.
 * A move into a cell another robot is in, or entering, is refused (`BLOCKED`).
   So robots never share or swap cells.
-* **Contested cells alternate.** If both robots ask for the same free cell in
-  the same round, one gets it and the other is refused. A coin seeded by the
-  match seed picks the first winner; after that, the winner alternates. A
-  "both refused" rule would let two identical controllers block each other
+* **Contested cells take turns.** If several robots ask for the same free
+  cell in the same round, one gets it and the others are refused. The robots
+  sit in a ring in slot order, and one has priority: the contender nearest
+  after it in the ring, counting itself first, wins. After any round with a
+  contest, priority moves one place round the ring, so with two robots the
+  winner alternates. A die seeded by the match seed picks the first robot
+  with priority (a coin with two robots, so two-robot matches are as before).
+  An "all refused" rule would let identical controllers block each other
   forever. Apart from this, robot numbers do not affect any outcome.
 * **The station is a docking bay.** Any number of robots may enter it, and a
-  robot in it blocks neither movement nor sensors. Without this, two robots
+  robot in it blocks neither movement nor sensors. Without this, robots
   arriving in the same round would block each other forever; with it, they
   tie.
 
@@ -131,7 +141,7 @@ a round.
   ±`radar_noise_mm`. Keep distance noise below half a cell, or a wall next to
   the robot and one a cell further away can read the same.
 * Every robot draws its noise from an identical stream, in a fixed order:
-  neither robot's number gives it luckier noise.
+  no robot's number gives it luckier noise.
 * **Abilities** can falsify readings: another robot's speaker replaces the
   four distances with random ones, and its jammer shortens the radar. The
   noise is drawn as usual either way.
@@ -252,8 +262,8 @@ without a battery.
 It prints the maze (`*` is the station; `^ > v <` are robots by heading), the
 length of the shortest path from the starts, and how each robot did, energy
 included. `--agent wall`, `--loops`, `--noise`, `--move-rounds`, `--battery`
-and `--rounds` change the run. With `--robots 2`, both run the same agent and
-race.
+and `--rounds` change the run. With `--robots 2` up to `--robots 8`, all run
+the same agent and race.
 
 ## Not yet
 

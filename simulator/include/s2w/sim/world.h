@@ -1,5 +1,5 @@
 /*
- * The world simulator: one maze, one or two robots, discrete rounds.
+ * The world simulator: one maze, 1 to S2W_MAX_ROBOTS robots, discrete rounds.
  *
  * Independent of the emulator. A controller (native code now, firmware over
  * the emulator later) sees only an S2wObservation and answers with an
@@ -22,7 +22,7 @@
 #include "s2w/sim/maze.h"
 #include "s2w/sim/rng.h"
 
-#define S2W_MAX_ROBOTS 2
+#define S2W_MAX_ROBOTS S2W_MAZE_MAX_STARTS /* 8 */
 
 /* What a controller can ask for; the same order as the firmware SDK's Movement. */
 typedef enum {
@@ -45,7 +45,7 @@ typedef enum {
     S2W_SPEAKER = 1, /* disrupts the distance sensors of robots within reach */
     S2W_JAMMER = 2,  /* a signal stronger than the station's: misleads other robots' radar */
     S2W_HAMMER = 3,  /* hits a robot in the cell in front: it slows down a lot, the user a little */
-    S2W_HACKER = 4,  /* asks the station where the other robot is */
+    S2W_HACKER = 4,  /* asks the station where the nearest other robot is */
 } S2wAbility;
 
 #define S2W_ABILITY_COUNT 5 /* S2W_ABILITY_NONE included, so an S2wAbility indexes arrays */
@@ -111,7 +111,7 @@ typedef struct S2wAbilityConfig {
 
 typedef struct S2wWorldConfig {
     S2wMazeConfig maze;
-    int robot_count;       /* 1 or 2 */
+    int robot_count;       /* 1 .. S2W_MAX_ROBOTS; sets maze.starts */
     int cell_mm;           /* side of one cell */
     int move_rounds;       /* rounds one cell of travel takes */
     int turn_rounds;       /* rounds a 90-degree turn takes */
@@ -135,8 +135,9 @@ typedef struct S2wSensors {
 #define S2W_NO_READING (-1) /* nothing within range */
 
 /*
- * What the station told a hacker: where the other robot was at the end of
- * the round the hacker was used in, relative to the hacker's own cell and
+ * What the station told a hacker: where the nearest other robot was at the
+ * end of the round the hacker was used in (in a straight line; the lowest
+ * robot number if several are as near), relative to the hacker's own cell and
  * heading then. A robot that has reached the station is no longer listed.
  */
 typedef struct S2wHackReport {
@@ -144,7 +145,7 @@ typedef struct S2wHackReport {
     bool found;     /* another robot was in the maze; the rest is 0 if not */
     int ahead;      /* cells ahead of the hacker; negative: behind */
     int right;      /* cells to its right; negative: to its left */
-    int heading;    /* the other robot's heading, relative to the hacker's: 0 the same way,
+    int heading;    /* that robot's heading, relative to the hacker's: 0 the same way,
                        1 to its right, 2 the opposite way, 3 to its left */
 } S2wHackReport;
 
@@ -197,7 +198,7 @@ typedef struct S2wWorld {
     S2wRobot robot[S2W_MAX_ROBOTS];
     int robot_count;
     uint32_t round;  /* rounds completed */
-    int priority;    /* the robot that wins the next contested cell; alternates */
+    int priority;    /* the robot first in turn for the next contested cell; rotates */
 } S2wWorld;
 
 /*
@@ -247,9 +248,10 @@ typedef struct S2wVerdict {
  *
  * Every command is judged on the state at the start of the round, and every
  * effect starts in the next round, so the robots' commands do not depend on
- * one another and robot numbers do not matter. The one exception: when two
- * robots ask for the same cell, world->priority's robot gets it, and the
- * priority passes to the other robot; a seeded coin picks the first winner.
+ * one another and robot numbers do not matter. The one exception: when
+ * robots ask for the same cell, the one first in turn from world->priority
+ * (counting up from it, round past the last robot) gets it, and the priority
+ * passes to the next robot; a seeded coin picks the first priority.
  *
  * Moves, turns and abilities are charged in the round they are accepted, the
  * jammer at the end of each round it broadcast in. A robot without power gets

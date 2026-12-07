@@ -18,7 +18,7 @@
 #include "s2w/match/viewer.h"
 
 static const char usage[] =
-    "usage: s2w-replay --verify REPLAY.jsonl [--elf ROBOT0.elf [--elf ROBOT1.elf]] [options]\n"
+    "usage: s2w-replay --verify REPLAY.jsonl [--elf ROBOT0.elf ...] [options]\n"
     "       s2w-replay --html REPLAY.jsonl [--out PAGE.html]\n"
     "       s2w-replay --viewer PAGE.html\n"
     "  --verify     play the match again from its settings and firmware, and compare every\n"

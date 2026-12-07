@@ -97,13 +97,16 @@ See [abilities.md](abilities.md).
 * There is no health, and a robot is not told when it is hit.
 * An ability's instructions are taken from the user's next round instead of
   being run as code: the chip has no such peripheral to emulate. Their price
-  is a fixed setting, not measured.
-* The defaults were chosen by reasoning and tried in a few dozen matches
-  between the example robots, not balanced over many competitions. In those
-  matches the saboteur's abilities cost the explorer up to 2.3 times as many
-  rounds, mostly through the speaker.
-* With more than two robots the hacker reports only the first other robot in
-  slot order. Matches have two robots at most today.
+  is a fixed setting, not measured. When they take the whole round (the
+  hacker's, at the defaults), the firmware does not run in it at all.
+* The defaults were set by hand and tried in a few dozen matches between
+  the example robots, not balanced over many competitions. In those matches
+  the saboteur's abilities cost the explorer up to 2.1 times as many rounds,
+  mostly through the speaker, and the jammer's price left saboteurs with
+  little energy: two saboteurs ran out in three of ten tries.
+* The hacker reports one robot, the nearest, never all of them. Matches have
+  up to eight robots (`S2W_MAX_ROBOTS`); more would need a bigger digit in
+  the viewer and new colours, not new rules.
 * The saboteur example is a demonstration, not a strong player.
 
 ## Replays and tournaments
@@ -125,10 +128,11 @@ See [abilities.md](abilities.md).
   knows which cell a robot is in and how many rounds its motion has left. The
   hacker's line starts at the hacker's cell at the end of its round.
 * A replay of 2,000 rounds is about 700 KB, and its page holds it again, with
-  58 KB of viewer: a tournament of 60 full-length matches writes about 90 MB.
+  75 KB of viewer: a tournament of 60 full-length matches writes about 90 MB.
 * The viewer has been tried in Chromium only. It needs canvas and TextDecoder.
 * Tournaments are round robins of two-robot matches: *n* robots on *s* seeds
-  play *n*(*n* − 1)·*s* matches. There is no rating carried from one
+  play *n*(*n* − 1)·*s* matches. Matches of more robots are played with
+  `s2w-match` only. There is no rating carried from one
   tournament to the next.
 * A tournament folder can only be finished with exactly the same robots,
   firmware, seeds, settings and console limit. `--standings` lists void

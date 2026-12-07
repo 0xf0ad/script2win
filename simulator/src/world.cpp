@@ -48,10 +48,10 @@ void s2w_world_config_init(S2wWorldConfig *c) {
         S2wAbilityConfig *a = &c->ability[S2W_JAMMER];
 
         a->enabled = true;
-        a->energy = 50000; /* per round */
+        a->energy = 1000000; /* per round */
         a->compute = 10000;
-        a->cooldown = 80;
-        a->rounds = 40;
+        a->cooldown = 100;
+        a->rounds = 30;
         a->percent = 400;
     }
     {
@@ -63,15 +63,15 @@ void s2w_world_config_init(S2wWorldConfig *c) {
         a->cooldown = 40;
         a->rounds = 60;
         a->percent = 200;
-        a->self_percent = 25;
+        a->self_percent = 0;
     }
     {
         S2wAbilityConfig *a = &c->ability[S2W_HACKER];
 
         a->enabled = true;
         a->energy = 1000000;
-        a->compute = 50000;
-        a->cooldown = 50;
+        a->compute = 100000; /* a whole round at the default budget */
+        a->cooldown = 100;
     }
 }
 
@@ -139,7 +139,7 @@ static bool check_ability(const S2wAbilityConfig *a, int ability, char *error,
 
 int s2w_world_init(S2wWorld *w, const S2wWorldConfig *c, char *error, size_t error_size) {
     if (c->robot_count < 1 || c->robot_count > S2W_MAX_ROBOTS) {
-        report(error, error_size, "robot_count must be 1 or 2");
+        snprintf(error, error_size, "robot_count must be 1 to %d", S2W_MAX_ROBOTS);
         return -1;
     }
     if (c->cell_mm < 10 || c->cell_mm > 10000) {
@@ -171,19 +171,28 @@ int s2w_world_init(S2wWorld *w, const S2wWorldConfig *c, char *error, size_t err
         if (!check_ability(&c->ability[a], a, error, error_size))
             return -1;
     w->config = *c;
-    if (s2w_maze_generate(&w->maze, &c->maze, error, error_size) != 0)
+    /* A start per robot; always at least two, so one robot gets the maze it would with two. */
+    w->config.maze.starts = c->robot_count > 2 ? c->robot_count : 2;
+    if (s2w_maze_generate(&w->maze, &w->config.maze, error, error_size) != 0)
         return -1;
     w->robot_count = c->robot_count;
     w->round = 0;
     {
+        /* Drawn from two when there are two robots or fewer, as it always was. */
+        uint32_t sides = c->robot_count > 2 ? (uint32_t)c->robot_count : 2;
         S2wRng coin;
 
         s2w_rng_seed(&coin, c->maze.seed, S2W_STREAM_RULES);
-        w->priority = (int)s2w_rng_below(&coin, 2) % c->robot_count;
+        w->priority = (int)s2w_rng_below(&coin, sides) % c->robot_count;
     }
     for (int i = 0; i < c->robot_count; i++)
         reset_robot(w, i, w->maze.start[i]);
     return 0;
+}
+
+/* How many places after the priority robot robot i comes, counting round: 0 for the priority. */
+static int turn(const S2wWorld *w, int i) {
+    return (i - w->priority + w->robot_count) % w->robot_count;
 }
 
 bool s2w_occupies(const S2wRobot *r, int x, int y) {
@@ -372,9 +381,10 @@ void s2w_world_play(S2wWorld *w, const S2wCommand *commands, S2wVerdict *verdict
     }
 
     /*
-     * 2. A cell is granted only if no robot is in or entering it. If two robots
-     * ask for the same free cell, the priority robot gets it and the priority
-     * passes on, so contests alternate. The station is always granted.
+     * 2. A cell is granted only if no robot is in or entering it. If robots
+     * ask for the same free cell, the one first in turn from the priority robot
+     * gets it, and the priority passes on, so contests go round (with two
+     * robots, they alternate). The station is always granted.
      * Decided for everyone before anything moves.
      */
     {
@@ -389,7 +399,7 @@ void s2w_world_play(S2wWorld *w, const S2wCommand *commands, S2wVerdict *verdict
                     wanted[j].y == wanted[i].y &&
                     !taken_by_other(w, j, wanted[j].x, wanted[j].y)) {
                     contested = true;
-                    if (i != w->priority)
+                    if (turn(w, i) > turn(w, j))
                         granted[i] = false;
                 }
             if (wants_cell[i] && !granted[i])

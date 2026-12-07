@@ -17,8 +17,8 @@
  *            take `percent` % longer for `rounds` rounds, the user's own
  *            `self_percent` % longer. The user must be standing still, and
  *            cannot start a motion in the round it swings.
- *   hacker   the station reports where the other robot is, relative to the
- *            user, at the end of the round. Needs the station's signal.
+ *   hacker   the station reports where the nearest other robot is, relative
+ *            to the user, at the end of the round. Needs the station's signal.
  *
  * Every ability also runs `compute` instructions on the user's CPU: the match
  * takes them from the user's next round, and they are charged here.
@@ -157,16 +157,28 @@ void s2w_ability_hack(S2wWorld *w, int robot, uint32_t round) {
     S2wHackReport *h = &r->hack;
     int ahead_dir = r->pose.dir;
     int right_dir = s2w_dir_right(r->pose.dir);
+    int nearest = -1;
+    int64_t best = 0;
 
     memset(h, 0, sizeof *h);
     h->round = round;
-    for (int j = 0; j < w->robot_count && !h->found; j++) {
-        const S2wRobot *o = &w->robot[j];
-        int dx = o->pose.x - r->pose.x;
-        int dy = o->pose.y - r->pose.y;
+    /* The nearest other robot in the maze, in a straight line; the first one on a tie. */
+    for (int j = 0; j < w->robot_count; j++) {
+        int64_t dx = w->robot[j].pose.x - r->pose.x;
+        int64_t dy = w->robot[j].pose.y - r->pose.y;
 
         if (j == robot || !in_the_field(w, j))
             continue;
+        if (nearest < 0 || dx * dx + dy * dy < best) {
+            nearest = j;
+            best = dx * dx + dy * dy;
+        }
+    }
+    if (nearest >= 0) {
+        const S2wRobot *o = &w->robot[nearest];
+        int dx = o->pose.x - r->pose.x;
+        int dy = o->pose.y - r->pose.y;
+
         h->found = true;
         h->ahead = dx * s2w_dir_dx(ahead_dir) + dy * s2w_dir_dy(ahead_dir);
         h->right = dx * s2w_dir_dx(right_dir) + dy * s2w_dir_dy(right_dir);

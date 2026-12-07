@@ -27,8 +27,9 @@
 #include "s2w/match/replay.h"
 
 static const char usage[] =
-    "usage: s2w-match --elf ROBOT.elf [--elf ROBOT2.elf] [options]\n"
+    "usage: s2w-match --elf ROBOT.elf [--elf ROBOT2.elf ...] [options]\n"
     "       s2w-match [options] --print-config\n"
+    "  --elf FILE          a robot's firmware; one per robot, up to 8, in slot order\n"
     "  --config FILE       match settings in TOML (see configs/default.toml)\n"
     "  --print-config      print the settings in effect as TOML, and stop\n"
     "  --seed N            maze, sensor noise and guest RNG seed (default 1)\n"
@@ -236,7 +237,8 @@ static void print_ability(uint32_t round, int robot, const S2wRobotRound *r, con
     if (r->ability_result == S2W_RESULT_MISSED)
         printf(": nobody within reach");
     else if (ability == S2W_HACKER && h->found)
-        printf(": the other robot is %d cells ahead, %d to the right", h->ahead, h->right);
+        printf(": the nearest other robot is %d cells ahead, %d to the right", h->ahead,
+               h->right);
     else if (ability == S2W_HACKER)
         printf(": no other robot in the maze");
     printf("\n");
@@ -281,8 +283,13 @@ static void print_outcome(const S2wWorld *w) {
         printf("robot %d wins (%s", o.winner, s2w_outcome_reason_name(o.reason));
     else
         printf("a draw (%s", s2w_outcome_reason_name(o.reason));
-    if (o.reason == S2W_OUTCOME_NEARER || o.reason == S2W_OUTCOME_EQUALLY_NEAR)
-        printf(": %d and %d cells left", o.path_left[0], o.path_left[1]);
+    if (o.reason == S2W_OUTCOME_NEARER || o.reason == S2W_OUTCOME_EQUALLY_NEAR) {
+        printf(":");
+        for (int i = 0; i < w->robot_count; i++)
+            printf(" %d%s", o.path_left[i], i + 2 < w->robot_count ? ","
+                                           : i + 2 == w->robot_count ? " and" : "");
+        printf(" cells left");
+    }
     printf(")\n");
 }
 
@@ -457,7 +464,7 @@ int main(int argc, char **argv) {
                    "for, %" PRIu32 " bad lines, %" PRIu32 " reboots\n", s.senses, s.moves,
                    s.abilities, s.bad_lines, s.guest_resets);
         }
-        if (robots == 2)   print_outcome(w);
+        if (robots > 1)   print_outcome(w);
         print_picture(w);
         if (replay != NULL) {
             s2w_replay_end(match, &line);

@@ -37,14 +37,13 @@ typedef struct {
     int cell_mm;
     int side;                /* the map is side x side cells */
     uint8_t *walls;          /* per cell: bit d = wall toward d, bit 4+d = known */
-    uint8_t *visited;
-    uint32_t *avoid_until;   /* a robot was here: avoid until this round */
-    uint32_t *stamp;         /* route planning: which search reached a cell ... */
-    uint8_t *first_step;     /* ... and the first move of the route to it */
-    uint16_t *queue;
-    uint16_t *depth;         /* ... and its length (radar only) */
-    int32_t *radar;          /* per visited cell, the radar's reading there; NULL: no radar */
-    uint32_t search;
+    uint8_t *visited;        /* per cell: 1 once the robot has been in it */
+    uint32_t *avoid_until;   /* per cell: a robot was here, avoid it until this round */
+    int32_t *radar;          /* per cell: the radar's reading there; NULL: no radar */
+    uint32_t search;         /* route planning: the number of the latest search ... */
+    uint32_t *stamp;         /* ... per cell, the number of the last search that reached it */
+    uint8_t *first_step;     /* ... per cell, the first move of the route to it */
+    uint16_t *queue;         /* ... the cells reached, in the order they were reached */
     int x, y, dir;           /* pose in the local map */
     Movement pending;        /* sent, outcome not yet applied; STOP = none */
     int patience;            /* rounds to avoid a robot's cell, per refusal in a row */

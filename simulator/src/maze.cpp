@@ -35,8 +35,9 @@ void s2w_maze_init_closed(S2wMaze *maze, int width, int height) {
     maze->station.x = width / 2;
     maze->station.y = height / 2;
     maze->station.dir = S2W_NORTH;
-    maze->start[0] = maze->station;
-    maze->start[1] = maze->station;
+    maze->start_count = 2;
+    for (int i = 0; i < S2W_MAZE_MAX_STARTS; i++)
+        maze->start[i] = maze->station;
 }
 
 bool s2w_maze_contains(const S2wMaze *maze, int x, int y) {
@@ -117,14 +118,14 @@ static int random_open_dir(const S2wMaze *m, int x, int y, S2wRng *rng) {
 }
 
 /*
- * Puts the station in a random cell and the two starts in two different
- * random cells at the same path distance D from it. D is the largest distance
- * shared by at least two cells, scaled by start_percent: the largest shared
- * distance at or below that, or else the smallest shared one. If no distance
- * is shared at all (a single corridor seen from its end), the next random
- * station is tried. Returns false if no station works.
+ * Puts the station in a random cell and the starts in different random cells
+ * at the same path distance D from it. D is the largest distance shared by
+ * at least as many cells as there are starts, scaled by start_percent: the
+ * largest such distance at or below that, or else the smallest. If no
+ * distance is shared by enough cells (a single corridor seen from its end),
+ * the next random station is tried. Returns false if no station works.
  */
-static bool place_station_and_starts(S2wMaze *m, int start_percent, S2wRng *rng) {
+static bool place_station_and_starts(S2wMaze *m, int start_percent, int starts, S2wRng *rng) {
     int cells = m->width * m->height;
     std::vector<int> order(cells);
     std::vector<int> distance;
@@ -147,7 +148,7 @@ static bool place_station_and_starts(S2wMaze *m, int start_percent, S2wRng *rng)
             if (distance[i] > 0)
                 count[distance[i]]++;
         for (int d = 1; d < cells; d++)
-            if (count[d] >= 2) {
+            if (count[d] >= starts) {
                 largest = d;
                 if (smallest == 0)
                     smallest = d;
@@ -156,7 +157,7 @@ static bool place_station_and_starts(S2wMaze *m, int start_percent, S2wRng *rng)
             continue;
         limit = largest * start_percent / 100;
         for (int d = 1; d <= limit; d++)
-            if (count[d] >= 2)
+            if (count[d] >= starts)
                 want = d;
         if (want == 0)
             want = smallest;
@@ -165,24 +166,37 @@ static bool place_station_and_starts(S2wMaze *m, int start_percent, S2wRng *rng)
             if (distance[i] == want)
                 candidates.push_back(i);
         {
-            /* Two different candidates, uniformly. */
+            /*
+             * Different candidates, uniformly: the k-th start is the j-th of
+             * the n - k candidates not taken yet, j drawn at random.
+             */
             uint32_t n = (uint32_t)candidates.size();
-            uint32_t a = s2w_rng_below(rng, n);
-            uint32_t b = s2w_rng_below(rng, n - 1);
-            int start[2];
+            std::vector<bool> taken(n, false);
+            int start[S2W_MAZE_MAX_STARTS];
 
-            if (b >= a)
-                b++;
-            start[0] = candidates[a];
-            start[1] = candidates[b];
+            for (int k = 0; k < starts; k++) {
+                uint32_t j = s2w_rng_below(rng, n - (uint32_t)k);
+                uint32_t c = 0;
+
+                while (taken[c] || j > 0) {
+                    if (!taken[c])
+                        j--;
+                    c++;
+                }
+                taken[c] = true;
+                start[k] = candidates[c];
+            }
             m->station.x = station % m->width;
             m->station.y = station / m->width;
             m->station.dir = S2W_NORTH;
-            for (int r = 0; r < 2; r++) {
+            m->start_count = starts;
+            for (int r = 0; r < starts; r++) {
                 m->start[r].x = start[r] % m->width;
                 m->start[r].y = start[r] / m->width;
                 m->start[r].dir = random_open_dir(m, m->start[r].x, m->start[r].y, rng);
             }
+            for (int r = starts; r < S2W_MAZE_MAX_STARTS; r++)
+                m->start[r] = m->station;
         }
         return true;
     }
@@ -206,6 +220,10 @@ int s2w_maze_generate(S2wMaze *maze, const S2wMazeConfig *c, char *error, size_t
     }
     if (c->start_percent < 1 || c->start_percent > 100) {
         report(error, error_size, "start_percent must be between 1 and 100");
+        return -1;
+    }
+    if (c->starts < 2 || c->starts > S2W_MAZE_MAX_STARTS) {
+        snprintf(error, error_size, "a maze has 2 to %d starts", S2W_MAZE_MAX_STARTS);
         return -1;
     }
 
@@ -250,8 +268,9 @@ int s2w_maze_generate(S2wMaze *maze, const S2wMazeConfig *c, char *error, size_t
             open_wall(maze, standing[i]);
     }
 
-    if (!place_station_and_starts(maze, c->start_percent, &rng)) {
-        report(error, error_size, "no two cells are equally far from any station");
+    if (!place_station_and_starts(maze, c->start_percent, c->starts, &rng)) {
+        snprintf(error, error_size, "no %d cells are equally far from any station; try a "
+                 "larger maze", c->starts);
         return -1;
     }
     return 0;
@@ -324,10 +343,17 @@ uint64_t s2w_maze_digest(const S2wMaze *maze) {
                           maze->start[1].dir};
     const unsigned char *bytes = (const unsigned char *)fields;
 
-    /* FNV-1a over the fields (little-endian hosts) and the passage bits. */
+    /* FNV-1a over the fields (little-endian hosts), the passage bits, then any more starts. */
     for (size_t i = 0; i < sizeof fields; i++)
         hash = (hash ^ bytes[i]) * 1099511628211ull;
     for (size_t i = 0; i < maze->open.size(); i++)
         hash = (hash ^ maze->open[i]) * 1099511628211ull;
+    for (int s = 2; s < maze->start_count; s++) {
+        int32_t more[3] = {maze->start[s].x, maze->start[s].y, maze->start[s].dir};
+
+        bytes = (const unsigned char *)more;
+        for (size_t i = 0; i < sizeof more; i++)
+            hash = (hash ^ bytes[i]) * 1099511628211ull;
+    }
     return hash;
 }

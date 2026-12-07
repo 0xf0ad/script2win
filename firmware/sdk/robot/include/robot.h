@@ -21,10 +21,11 @@
  * the robot shuts down for the rest of the match. RobotStatus.battery says
  * what is left and MatchInfo the prices.
  *
- * Four abilities sabotage the other robot (docs/abilities.md): SPEAKER
- * scrambles its distance sensors, JAMMER misleads its radar, HAMMER slows it
- * down, HACKER finds out where it is. Each also takes instructions from the
- * next round's budget and has a cooldown; MatchInfo.abilities has the rules.
+ * Four abilities sabotage the other robots (docs/abilities.md): SPEAKER
+ * scrambles their distance sensors, JAMMER misleads their radar, HAMMER slows
+ * one down, HACKER finds out where the nearest is. Each also takes instructions from the
+ * next round's budget (at most all of it: then the firmware does not run in
+ * that round) and has a cooldown; MatchInfo.abilities has the rules.
  *
  * Typical loop, one decision per round:
  *
@@ -67,7 +68,7 @@ typedef enum {
     ABILITY_SPEAKER = 1, /* robots within reach read random distances for a while */
     ABILITY_JAMMER = 2,  /* other robots' radar reads short, pulled toward this robot */
     ABILITY_HAMMER = 3,  /* hits a robot in the cell in front: slows it a lot, this one a little */
-    ABILITY_HACKER = 4,  /* the station says where the other robot is: robot_get_hack_report() */
+    ABILITY_HACKER = 4,  /* the station says where the nearest robot is: robot_get_hack_report() */
 } Ability;
 
 #define ABILITY_COUNT 5 /* ABILITY_NONE included, so an Ability indexes MatchInfo.abilities */
@@ -120,7 +121,7 @@ typedef struct {
     bool enabled;
     int32_t energy;          /* charged when used; the jammer: per round it broadcasts in */
     int32_t instructions;    /* taken from the next round's budget, and charged like the
-                                firmware's own */
+                                firmware's own; ticks_per_round: it skips that round */
     int32_t cooldown_rounds; /* from one use to the next */
     int32_t effect_rounds;   /* how long the effect lasts */
     int32_t range_mm;        /* the speaker's reach, in a straight line */
@@ -148,17 +149,19 @@ typedef struct {
 } MatchInfo;
 
 /*
- * The station's answer to ABILITY_HACKER: where the other robot was at the
- * start of the round the answer arrived in, relative to this robot's cell
- * and heading then (while moving or turning, the cell and heading it is
- * leaving). A robot that has reached the station is not listed.
+ * The station's answer to ABILITY_HACKER: where the nearest other robot was
+ * at the end of the round the hacker was used in (in a straight line; the
+ * lower robot number if two are as near), relative to this robot's cell and
+ * heading then (while moving or turning, the cell and heading it is leaving).
+ * It arrives in the next round the firmware runs in. A robot that has
+ * reached the station is not listed.
  */
 typedef struct {
     uint32_t round;  /* the round it arrived in, with the hacker's verdict; 0: none yet */
-    bool found;      /* the other robot is in the maze; the rest is 0 if not */
+    bool found;      /* another robot is in the maze; the rest is 0 if not */
     int32_t ahead;   /* cells ahead of this robot; negative: behind */
     int32_t right;   /* cells to its right; negative: to its left */
-    int32_t heading; /* the other robot's heading relative to this one's: 0 the same way,
+    int32_t heading; /* that robot's heading relative to this one's: 0 the same way,
                         1 to its right, 2 the opposite way, 3 to its left */
 } HackReport;
 

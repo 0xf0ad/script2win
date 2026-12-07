@@ -199,10 +199,10 @@ TEST(link_formats_ability_and_hack_lines) {
     s2w_link_format_ability(S2W_SPEAKER, &wc.ability[S2W_SPEAKER], line, sizeof line);
     CHECK_MSG(strcmp(line, "A 1 1 500000 10000 80 20 1000 0 0\n") == 0, "%s", line);
     s2w_link_format_ability(S2W_HAMMER, &wc.ability[S2W_HAMMER], line, sizeof line);
-    CHECK_MSG(strcmp(line, "A 3 1 200000 5000 40 60 0 200 25\n") == 0, "%s", line);
+    CHECK_MSG(strcmp(line, "A 3 1 200000 5000 40 60 0 200 0\n") == 0, "%s", line);
     wc.ability[S2W_JAMMER].enabled = false;
     s2w_link_format_ability(S2W_JAMMER, &wc.ability[S2W_JAMMER], line, sizeof line);
-    CHECK_MSG(strcmp(line, "A 2 0 50000 10000 80 40 0 400 0\n") == 0, "%s", line);
+    CHECK_MSG(strcmp(line, "A 2 0 1000000 10000 100 30 0 400 0\n") == 0, "%s", line);
 
     /* The longest possible A line fits the SDK's 160-byte line. */
     wc.ability[S2W_HAMMER].energy = INT32_MAX;
@@ -623,6 +623,7 @@ typedef struct {
     std::vector<int64_t> sent_battery; /* the R line's battery and instructions, by round */
     std::vector<uint64_t> sent_instructions;
     std::vector<uint64_t> executed;    /* instructions the firmware executed, by round */
+    std::vector<bool> ran;             /* whether it ran: a hack can take a whole round */
     S2wPose start;
     S2wRobot end;
     S2wMatchRobotStats stats;
@@ -680,10 +681,14 @@ static void run_sdk_check(SdkRun *run, uint32_t rounds) {
     run->sent_battery.assign(rounds + 1, 0);
     run->sent_instructions.assign(rounds + 1, 0);
     run->executed.assign(rounds + 1, 0);
+    run->ran.assign(rounds + 1, false);
     play(m, &log, true);
     collect(&run->lines, 0, log.robot[0].report, &partial);
     while (!s2w_match_over(m)) {
         play(m, &log, false);
+        run->ran[log.round] = log.robot[0].ran;
+        if (!log.robot[0].ran)
+            continue;
         collect(&run->lines, log.round, log.robot[0].report, &partial);
         run->has_sent[log.round] = log.robot[0].sent_sensors;
         run->sent[log.round] = log.robot[0].sensors;
@@ -734,7 +739,8 @@ static int check_seen_lines(const SdkRun *run, uint32_t from, uint32_t to) {
 
 /*
  * Every STATUS line must show the battery the host sent in that round, and
- * as the previous round's instructions what the firmware really executed.
+ * as the previous round's instructions what the firmware really executed in
+ * the last round it ran in.
  */
 static int check_status_lines(const SdkRun *run, uint32_t from, uint32_t to) {
     int count = 0;
@@ -752,7 +758,11 @@ static int check_status_lines(const SdkRun *run, uint32_t from, uint32_t to) {
                   "round %" PRIu32 ": firmware saw battery %" PRId64 ", host sent %" PRId64,
                   round, battery, run->sent_battery[round]);
         CHECK_EQ(last, run->sent_instructions[round]);
-        CHECK_EQ(last, round > 1 ? run->executed[round - 1] : 0);
+        uint32_t before = round - 1;
+
+        while (before > 0 && !run->ran[before])
+            before--;
+        CHECK_EQ(last, before > 0 ? run->executed[before] : 0);
         count++;
     }
     return count;
@@ -766,13 +776,17 @@ TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
         S2W_RESULT_INVALID,  /* no such ability */
         S2W_RESULT_OK,       /* HACKER */
     };
-    S2wWorldConfig wc;
+    S2wMatchConfig mc;
+    const S2wWorldConfig *wc = &mc.world;
     SdkRun run;
     const CheckLine *l;
     char expect[120];
+    /* At the defaults a hack takes a whole round: the firmware skips the next one. */
+    bool hack_skips;
 
     run_sdk_check(&run, 16);
-    s2w_world_config_init(&wc);
+    s2w_match_config_init(&mc);
+    hack_skips = (uint64_t)wc->ability[S2W_HACKER].compute == mc.round_ticks;
 
     l = find(&run.lines, "BOOT", 0);
     CHECK_MSG(l != NULL && strcmp(l->text, "BOOT 1") == 0, "no BOOT 1");
@@ -795,20 +809,29 @@ TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
     for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
         char line[100]; /* an A line is shorter (link_formats_ability_and_hack_lines) */
 
-        s2w_link_format_ability(a, &wc.ability[a], line, sizeof line);
+        s2w_link_format_ability(a, &wc->ability[a], line, sizeof line);
         line[strlen(line) - 1] = '\0';
         snprintf(expect, sizeof expect, "ABILITYINFO %s", line + 2);
         l = find(&run.lines, "ABILITYINFO", a - 1);
         CHECK_MSG(l != NULL && strcmp(l->text, expect) == 0, "%s", l ? l->text : expect);
     }
 
-    /* Each verdict in the round after the request, one round apart. */
+    /*
+     * Each verdict in the first round the firmware runs after the request:
+     * one round apart, but for a hack that takes a whole round.
+     */
     for (int i = 0; i < 5; i++) {
         l = find(&run.lines, "ABILITY", i);
         CHECK_MSG(l != NULL, "no verdict for ability request %d", i);
         snprintf(expect, sizeof expect, "ABILITY %" PRIu32 " %d", l->round, ability_results[i]);
         CHECK_MSG(strcmp(l->text, expect) == 0, "%s", l->text);
-        CHECK(i == 0 || l->round == find(&run.lines, "ABILITY", i - 1)->round + 1);
+        if (i > 0) {
+            uint32_t asked = find(&run.lines, "ABILITY", i - 1)->round;
+            bool skipped = i == 4 && hack_skips;
+
+            CHECK_EQ(l->round, asked + (skipped ? 2 : 1));
+            CHECK_EQ(run.ran[asked + 1], !skipped);
+        }
     }
     /* The station's answer comes with the verdict: nobody else in the maze. */
     l = find(&run.lines, "HACK", 0);
@@ -818,11 +841,11 @@ TEST(sdk_reports_exactly_what_the_host_sent_and_decided) {
     CHECK_EQ(run.end.used[S2W_HAMMER], 1);
     CHECK_EQ(run.end.used[S2W_HACKER], 1);
     CHECK_EQ(run.end.landed[S2W_HAMMER], 0);
-    CHECK_EQ(run.end.energy.abilities, wc.ability[S2W_HAMMER].energy +
-                                           wc.ability[S2W_HACKER].energy +
-                                           (wc.ability[S2W_HAMMER].compute +
-                                            wc.ability[S2W_HACKER].compute) *
-                                               wc.energy.per_instruction);
+    CHECK_EQ(run.end.energy.abilities, wc->ability[S2W_HAMMER].energy +
+                                           wc->ability[S2W_HACKER].energy +
+                                           (wc->ability[S2W_HAMMER].compute +
+                                            wc->ability[S2W_HACKER].compute) *
+                                               wc->energy.per_instruction);
     CHECK_EQ(run.stats.abilities, 5);
 
     CHECK(check_seen_lines(&run, 1, 16) >= 5);
@@ -1125,6 +1148,37 @@ TEST(two_robot_matches_are_the_same_run_at_once_or_in_turn) {
     }
 }
 
+/*
+ * Eight robots in one maze, three kinds of firmware: the same match whether
+ * they run at once or in turn, and every robot gets going.
+ */
+TEST(eight_robot_matches_are_the_same_run_at_once_or_in_turn) {
+    static const FirmwareId ids[S2W_MAX_ROBOTS] = {EXPLORER, SABOTEUR, WALL_FOLLOWER, EXPLORER,
+                                                   SABOTEUR, WALL_FOLLOWER, EXPLORER,
+                                                   WALL_FOLLOWER};
+    S2wMatchConfig c = match_config(ids[0], 4, 11, 10);
+    static MatchTrace in_turn;
+    static MatchTrace at_once;
+
+    for (int i = 0; i < S2W_MAX_ROBOTS; i++)
+        c.flash[i] = flash_of(ids[i]);
+    c.robot_count = S2W_MAX_ROBOTS;
+    c.max_rounds = 400;
+    c.sequential = true;
+    play_match(&c, &in_turn, NULL);
+    c.sequential = false;
+    play_match(&c, &at_once, NULL);
+    for (int i = 0; i < S2W_MAX_ROBOTS; i++) {
+        CHECK_MSG(in_turn.stats[i].rounds_run > 0 && in_turn.end[i].moves > 0,
+                  "robot %d: ran %" PRIu32 " rounds, moved %" PRIu32 " cells", i,
+                  in_turn.stats[i].rounds_run, in_turn.end[i].moves);
+        check_same_rounds(&in_turn, &at_once, i, 0);
+    }
+    /* The saboteurs hacked, and the station found them someone. */
+    CHECK(in_turn.end[1].used[S2W_HACKER] > 0 && in_turn.end[1].landed[S2W_HACKER] > 0);
+    CHECK_EQ(in_turn.world, at_once.world);
+}
+
 /* The RANDOM value each sdk_check robot printed while booting. */
 static void boot_random(const S2wMatchConfig *c, uint32_t *out) {
     static S2wMatchRound log;
@@ -1188,7 +1242,7 @@ TEST(match_refuses_bad_settings_and_misuse) {
     CHECK(s2w_match_open(&c, error, sizeof error) == NULL);
     CHECK(strstr(error, "energy") != NULL);
     c.world.energy.per_move = 50000;
-    c.world.ability[S2W_HACKER].compute = 100000; /* would leave the robot no instruction */
+    c.world.ability[S2W_HACKER].compute = 100001; /* more than a whole round */
     CHECK(s2w_match_open(&c, error, sizeof error) == NULL);
     CHECK_MSG(strstr(error, "hacker") != NULL, "%s", error);
 
@@ -1252,6 +1306,35 @@ static void face_to_face(const S2wMatchConfig *c, S2wPose *starts) {
     CHECK_MSG(false, "no two open neighbours in this maze");
 }
 
+/*
+ * The ability settings that ability_check's timeline below is written for,
+ * whatever the defaults are: a hack takes half a round, the jammer broadcasts
+ * for 40 rounds, the hammer slows its victim 3 times and its user 1.25 times.
+ */
+static void script_abilities(S2wWorldConfig *w) {
+    S2wAbilityConfig *a = w->ability;
+
+    a[S2W_SPEAKER].energy = 500000;
+    a[S2W_SPEAKER].compute = 10000;
+    a[S2W_SPEAKER].cooldown = 80;
+    a[S2W_SPEAKER].rounds = 20;
+    a[S2W_SPEAKER].range_mm = 1000;
+    a[S2W_JAMMER].energy = 50000;
+    a[S2W_JAMMER].compute = 10000;
+    a[S2W_JAMMER].cooldown = 80;
+    a[S2W_JAMMER].rounds = 40;
+    a[S2W_JAMMER].percent = 400;
+    a[S2W_HAMMER].energy = 200000;
+    a[S2W_HAMMER].compute = 5000;
+    a[S2W_HAMMER].cooldown = 40;
+    a[S2W_HAMMER].rounds = 60;
+    a[S2W_HAMMER].percent = 200;
+    a[S2W_HAMMER].self_percent = 25;
+    a[S2W_HACKER].energy = 1000000;
+    a[S2W_HACKER].compute = 50000;
+    a[S2W_HACKER].cooldown = 50;
+}
+
 /* The text of the n-th CHECK line starting with `word`, or "" if there is none. */
 static const char *line_text(const MatchTrace *t, int robot, const char *word, int n) {
     const CheckLine *l = find(&t->lines[robot], word, n);
@@ -1313,6 +1396,7 @@ TEST(two_robots_sabotage_each_other_in_the_same_rounds) {
     int64_t abilities;
 
     c.max_rounds = 60;
+    script_abilities(&c.world);
     face_to_face(&c, starts);
     control = c;
     control.world.ability[S2W_SPEAKER].range_mm = 0;
@@ -1420,6 +1504,51 @@ TEST(two_robots_sabotage_each_other_in_the_same_rounds) {
 }
 
 /*
+ * A hack whose instructions take a whole round's budget: the robot does not
+ * run in the next round, and its input waits. The verdict and the station's
+ * answer arrive in the round after, as though the skipped round had not been.
+ */
+TEST(a_hack_that_takes_a_whole_round_skips_the_next_one) {
+    S2wMatchConfig c = match_config2(ABILITY_CHECK, ABILITY_CHECK, 5, 9, 10);
+    static MatchTrace a;
+    static MatchTrace in_turn;
+    S2wPose starts[2];
+
+    c.max_rounds = 8;
+    script_abilities(&c.world);
+    c.world.ability[S2W_HACKER].compute = (int64_t)c.round_ticks;
+    face_to_face(&c, starts);
+    play_match(&c, &a, starts);
+
+    for (int i = 0; i < 2; i++) {
+        /* Round 1 hacks; round 2 is all the hack's; round 3 runs as usual. */
+        CHECK_EQ(a.ticks[i][1], c.round_ticks);
+        CHECK_EQ(a.ticks[i][2], 0);
+        CHECK_EQ(a.rounds[i][2], 0);
+        CHECK_EQ(a.ticks[i][3], c.round_ticks);
+        CHECK_EQ(a.stats[i].rounds_run, 7);
+        CHECK_MSG(strcmp(line_text(&a, i, "USE", 0), "USE 3 4 1") == 0, "%s",
+                  line_text(&a, i, "USE", 0));
+        CHECK_MSG(strcmp(line_text(&a, i, "HACK", 0), "HACK 3 1 1 0 2") == 0, "%s",
+                  line_text(&a, i, "HACK", 0));
+        /* The second hack, asked for in round 3, is refused: the cooldown counts from 1. */
+        CHECK_MSG(strcmp(line_text(&a, i, "USE", 1), "USE 4 4 9") == 0, "%s",
+                  line_text(&a, i, "USE", 1));
+        CHECK_EQ(a.ticks[i][4], c.round_ticks);
+        /* The hack's instructions are paid for once, at the CPU's price. */
+        CHECK_EQ(a.end[i].energy.battery + a.end[i].energy.cpu + a.end[i].energy.motor +
+                     a.end[i].energy.sensors + a.end[i].energy.abilities,
+                 c.world.energy.battery);
+    }
+
+    c.sequential = true;
+    play_match(&c, &in_turn, starts);
+    for (int i = 0; i < 2; i++)
+        check_same_rounds(&a, &in_turn, i, 0);
+    CHECK_EQ(a.world, in_turn.world);
+}
+
+/*
  * The saboteur example against the explorer, in a 15 x 15 maze: it uses its
  * abilities, they land, and they cost the explorer time. With the abilities
  * switched off the same two robots race cleanly. Either way the books
@@ -1492,9 +1621,11 @@ static const TestCase tests[] = {
     TEST_ENTRY(a_robot_that_burns_its_budget_runs_out_on_time),
     TEST_ENTRY(an_opponent_affects_a_robot_only_through_the_world),
     TEST_ENTRY(two_robot_matches_are_the_same_run_at_once_or_in_turn),
+    TEST_ENTRY(eight_robot_matches_are_the_same_run_at_once_or_in_turn),
     TEST_ENTRY(each_robot_gets_its_own_random_numbers),
     TEST_ENTRY(match_refuses_bad_settings_and_misuse),
     TEST_ENTRY(two_robots_sabotage_each_other_in_the_same_rounds),
+    TEST_ENTRY(a_hack_that_takes_a_whole_round_skips_the_next_one),
     TEST_ENTRY(the_saboteur_slows_the_explorer_down),
 };
 

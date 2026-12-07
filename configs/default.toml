@@ -52,7 +52,8 @@ sensor_energy_per_read = 10_000    # four distances and the radar
 
 # The four sabotage abilities (docs/abilities.md). Every one costs energy
 # and instructions: those run on the user's CPU, come out of its next round's
-# budget and are charged like its own. An ability can be used again
+# budget (all of it at most: then it does not run in that round) and are
+# charged like its own. An ability can be used again
 # cooldown_rounds after it was last used; enabled = false switches it off.
 
 [speaker]
@@ -78,9 +79,9 @@ signal_percent = 400      # 4 times as strong as the station
 
 [hammer]
 # Hits a robot in, or entering, the cell in front. For effect_rounds the
-# victim's moves and turns take much longer and the user's a little longer:
-# the hammer is heavy. The user must stand still, and cannot start a move or
-# a turn in the round it swings.
+# victim's moves and turns take much longer; user_slowdown_percent can slow
+# the user's too, as if the hammer were heavy. The user must stand still, and
+# cannot start a move or a turn in the round it swings.
 enabled = true
 energy_per_use = 200_000
 instructions_per_use = 5_000
@@ -90,10 +91,10 @@ victim_slowdown_percent = 200 # 3 times as long
 user_slowdown_percent = 0
 
 [hacker]
-# Asks the station where the other robot is. The answer comes at the start of
-# the next round: its cell relative to the user's, and its heading. Needs the
-# station's signal (radar_range_mm).
+# Asks the station where the nearest other robot is. The answer comes at the
+# start of the next round: its cell relative to the user's, and its heading.
+# Needs the station's signal (radar_range_mm).
 enabled = true
 energy_per_use = 1_000_000
-instructions_per_use = 100_000 # half a round
+instructions_per_use = 100_000 # a whole round: the user skips the next one
 cooldown_rounds = 100

@@ -122,8 +122,8 @@ static bool is_half_turn_symmetric(const S2wMaze *m) {
     return true;
 }
 
-/* The start distance rule in maze.cpp: the largest distance two cells share, scaled. */
-static int expected_start_distance(const S2wMaze *m, int start_percent) {
+/* The start distance rule in maze.cpp: the largest distance enough cells share, scaled. */
+static int expected_start_distance(const S2wMaze *m, int start_percent, int starts) {
     std::vector<int> d;
     std::vector<int> count;
     int largest = 0;
@@ -136,13 +136,13 @@ static int expected_start_distance(const S2wMaze *m, int start_percent) {
         if (d[i] > 0)
             count[d[i]]++;
     for (size_t k = 1; k < count.size(); k++)
-        if (count[k] >= 2) {
+        if (count[k] >= starts) {
             largest = (int)k;
             if (smallest == 0)
                 smallest = (int)k;
         }
     for (int k = 1; k <= largest * start_percent / 100; k++)
-        if (count[k] >= 2)
+        if (count[k] >= starts)
             want = k;
     return want != 0 ? want : smallest;
 }
@@ -170,6 +170,7 @@ static S2wMazeConfig maze_config(int width, int height, uint64_t seed, int loops
     c.seed = seed;
     c.loop_percent = loops;
     c.start_percent = 100;
+    c.starts = 2;
     return c;
 }
 
@@ -325,11 +326,71 @@ TEST(starts_are_random_and_equally_far_from_the_station)
             d = distance_to_station(&m, m.start[0]);
             CHECK(d > 0);
             CHECK_EQ(distance_to_station(&m, m.start[1]), d);
-            CHECK_EQ(d, expected_start_distance(&m, percent));
+            CHECK_EQ(d, expected_start_distance(&m, percent, 2));
             CHECK(m.start[0].x != m.start[1].x || m.start[0].y != m.start[1].y);
             for (int r = 0; r < 2; r++)
                 CHECK(s2w_maze_is_open(&m, m.start[r].x, m.start[r].y, m.start[r].dir));
         }
+    }
+}
+
+TEST(more_starts_are_different_and_equally_far_from_the_station)
+{
+    for (int starts = 3; starts <= S2W_MAZE_MAX_STARTS; starts++)
+        for (uint64_t seed = 1; seed <= 30; seed++) {
+            S2wMazeConfig c = maze_config(15, 15, seed, (int)(seed % 3) * 10);
+            S2wMaze m;
+            int d;
+
+            c.starts = starts;
+            c.start_percent = seed % 2 ? 100 : 40;
+            generate(&m, &c);
+            CHECK_EQ(m.start_count, starts);
+            d = distance_to_station(&m, m.start[0]);
+            CHECK(d > 0);
+            CHECK_EQ(d, expected_start_distance(&m, c.start_percent, starts));
+            for (int r = 0; r < starts; r++) {
+                CHECK_EQ(distance_to_station(&m, m.start[r]), d);
+                CHECK(s2w_maze_is_open(&m, m.start[r].x, m.start[r].y, m.start[r].dir));
+                for (int q = 0; q < r; q++)
+                    CHECK_MSG(m.start[q].x != m.start[r].x || m.start[q].y != m.start[r].y,
+                              "seed %" PRIu64 ": starts %d and %d share a cell", seed, q, r);
+            }
+        }
+
+    /* A maze too small for its starts is refused, and says why. */
+    {
+        S2wMazeConfig c = maze_config(3, 3, 1, 0);
+        S2wMaze m;
+        char error[256];
+
+        c.starts = S2W_MAZE_MAX_STARTS;
+        CHECK(s2w_maze_generate(&m, &c, error, sizeof error) != 0);
+        CHECK_MSG(strstr(error, "8 cells are equally far") != NULL, "%s", error);
+    }
+}
+
+TEST(every_robot_gets_a_start_and_two_robots_the_same_maze_as_ever)
+{
+    uint64_t pair = 0;
+
+    for (int robots = 1; robots <= S2W_MAX_ROBOTS; robots++) {
+        S2wWorldConfig c = quiet_config(robots);
+        S2wWorld w;
+
+        make_world(&w, &c);
+        CHECK_EQ(w.maze.start_count, robots > 2 ? robots : 2);
+        for (int i = 0; i < robots; i++)
+            CHECK(w.robot[i].pose.x == w.maze.start[i].x &&
+                  w.robot[i].pose.y == w.maze.start[i].y &&
+                  w.robot[i].pose.dir == w.maze.start[i].dir);
+        /* One robot plays the maze two would: it has two starts and uses the first. */
+        if (robots == 1)
+            pair = s2w_maze_digest(&w.maze);
+        if (robots == 2)
+            CHECK_EQ(s2w_maze_digest(&w.maze), pair);
+        if (robots > 2)
+            CHECK(s2w_maze_digest(&w.maze) != pair);
     }
 }
 
@@ -531,6 +592,36 @@ TEST(contested_cells_alternate_between_robots)
               wins[1]);
 }
 
+TEST(contested_cells_go_round_among_more_robots)
+{
+    S2wWorldConfig c = quiet_config(4);
+    S2wAction go[4] = {S2W_FORWARD, S2W_FORWARD, S2W_FORWARD, S2W_STOP};
+    S2wResult r[4];
+    S2wWorld w;
+
+    /* Robots 0, 1 and 2 all ask for cell 2,1 again and again; robot 3 waits in a corner. */
+    blank_world(&w, &c, 5, 5);
+    CHECK(s2w_maze_set_open(&w.maze, 1, 1, S2W_EAST, true));
+    CHECK(s2w_maze_set_open(&w.maze, 2, 1, S2W_EAST, true));
+    CHECK(s2w_maze_set_open(&w.maze, 2, 0, S2W_SOUTH, true));
+    put(&w, 3, 0, 4, S2W_NORTH);
+    for (int contest = 0; contest < 8; contest++) {
+        int priority = w.priority;
+        /* The priority robot when it asks; when it does not (robot 3), the next one in turn. */
+        int winner = priority == 3 ? 0 : priority;
+
+        put(&w, 0, 1, 1, S2W_EAST);
+        put(&w, 1, 3, 1, S2W_WEST);
+        put(&w, 2, 2, 0, S2W_SOUTH);
+        s2w_world_step(&w, go, r);
+        for (int i = 0; i < 3; i++)
+            CHECK_MSG(r[i] == (i == winner ? S2W_RESULT_OK : S2W_RESULT_BLOCKED),
+                      "contest %d, priority %d: robot %d got %d", contest, priority, i, r[i]);
+        CHECK(w.robot[winner].pose.x == 2 && w.robot[winner].pose.y == 1);
+        CHECK_EQ(w.priority, (priority + 1) % 4);
+    }
+}
+
 TEST(collisions_do_not_depend_on_robot_order)
 {
     /* Same situation with the robots' numbers swapped: the same results, swapped. */
@@ -694,12 +785,15 @@ static S2wWorldConfig agent_config(uint64_t seed, int width, int height, int loo
 }
 
 static bool run_explorer(S2wWorld *w, uint32_t max_rounds) {
-    S2wExplorer e[2];
-    S2wController ctl[2] = {s2w_explorer_act, s2w_explorer_act};
-    void *states[2] = {&e[0], &e[1]};
+    S2wExplorer e[S2W_MAX_ROBOTS];
+    S2wController ctl[S2W_MAX_ROBOTS];
+    void *states[S2W_MAX_ROBOTS];
 
-    for (int i = 0; i < w->robot_count; i++)
+    for (int i = 0; i < w->robot_count; i++) {
         s2w_explorer_init(&e[i], w->config.cell_mm, S2W_MAZE_MAX_SIDE, 8 + 16 * i);
+        ctl[i] = s2w_explorer_act;
+        states[i] = &e[i];
+    }
     return s2w_run(w, ctl, states, max_rounds);
 }
 
@@ -748,6 +842,22 @@ TEST(two_explorers_can_race_to_the_station)
         CHECK_MSG(run_explorer(&w, 100000), "seed %" PRIu64 ": rounds %" PRId64 " and %" PRId64,
                   seed, w.robot[0].finished_round, w.robot[1].finished_round);
         CHECK_EQ(w.robot[0].bumps + w.robot[1].bumps, 0);
+    }
+}
+
+TEST(eight_explorers_can_race_to_the_station)
+{
+    for (uint64_t seed = 1; seed <= 20; seed++) {
+        S2wWorldConfig c = agent_config(seed, 15, 15, (int)(seed % 3) * 10);
+        S2wWorld w;
+        int arrived = 0;
+
+        c.robot_count = S2W_MAX_ROBOTS;
+        make_world(&w, &c);
+        run_explorer(&w, 100000);
+        for (int i = 0; i < S2W_MAX_ROBOTS; i++)
+            arrived += w.robot[i].finished_round >= 0;
+        CHECK_MSG(arrived == S2W_MAX_ROBOTS, "seed %" PRIu64 ": %d of 8 arrived", seed, arrived);
     }
 }
 
@@ -946,8 +1056,10 @@ static void play2(S2wWorld *w, S2wAction a0, int b0, S2wAction a1, int b1, S2wVe
 
 /* `n` rounds in which no robot does anything. */
 static void idle(S2wWorld *w, int n) {
-    S2wAction stop[S2W_MAX_ROBOTS] = {S2W_STOP, S2W_STOP};
+    S2wAction stop[S2W_MAX_ROBOTS];
 
+    for (int i = 0; i < S2W_MAX_ROBOTS; i++)
+        stop[i] = S2W_STOP;
     for (int k = 0; k < n; k++)
         s2w_world_step(w, stop, NULL);
 }
@@ -973,6 +1085,7 @@ TEST(abilities_are_checked_before_they_are_used)
     S2wWorldConfig c = quiet_config(2);
     S2wWorld w;
     S2wVerdict v[2];
+    int64_t hack_price;
 
     c.move_rounds = 3;
     c.ability[S2W_HACKER].cooldown = 3;
@@ -1016,8 +1129,10 @@ TEST(abilities_are_checked_before_they_are_used)
     CHECK_EQ(v[1].ability, S2W_RESULT_OK);
 
     /* Only accepted uses are charged: robot 0's two hacks, robot 1's one. */
-    CHECK_EQ(w.robot[0].energy.abilities, 2 * (1000000 + 50000));
-    CHECK_EQ(w.robot[1].energy.abilities, 1000000 + 50000);
+    hack_price = c.ability[S2W_HACKER].energy +
+                 c.ability[S2W_HACKER].compute * c.energy.per_instruction;
+    CHECK_EQ(w.robot[0].energy.abilities, 2 * hack_price);
+    CHECK_EQ(w.robot[1].energy.abilities, hack_price);
     CHECK_EQ(w.robot[0].used[S2W_HAMMER], 0);
 
     /* Without power, nothing works. */
@@ -1152,7 +1267,9 @@ TEST(the_hammer_slows_its_victim_a_lot_and_its_user_a_little)
 
     c.move_rounds = 4;
     c.turn_rounds = 2;
-    c.ability[S2W_HAMMER].rounds = 20; /* victim +200%, user +25% */
+    c.ability[S2W_HAMMER].rounds = 20;
+    c.ability[S2W_HAMMER].percent = 200;     /* the victim's motions take 3 times as long */
+    c.ability[S2W_HAMMER].self_percent = 25; /* the user's 1.25 times */
     c.ability[S2W_HAMMER].cooldown = 1;
     ability_world(&w, &c);
     put(&w, 0, 1, 0, S2W_EAST);
@@ -1239,7 +1356,7 @@ TEST(the_hacker_locates_the_other_robot_relative_to_itself)
     CHECK(memcmp(&o.hack, h, sizeof *h) == 0);
 
     /* Its instructions come out of the next round only. */
-    CHECK_EQ(w.robot[0].compute_due, 50000);
+    CHECK_EQ(w.robot[0].compute_due, c.ability[S2W_HACKER].compute);
     idle(&w, 1);
     CHECK_EQ(w.robot[0].compute_due, 0);
     CHECK_EQ(h->round, w.round - 1); /* the report stays until the next hack */
@@ -1258,6 +1375,42 @@ TEST(the_hacker_locates_the_other_robot_relative_to_itself)
     CHECK_EQ(v[0].ability, S2W_RESULT_OK);
     CHECK(!h->found);
     CHECK_EQ(w.robot[0].landed[S2W_HACKER], 1);
+}
+
+TEST(the_hacker_reports_the_nearest_other_robot)
+{
+    S2wWorldConfig c = quiet_config(4);
+    S2wCommand cmd[4];
+    S2wVerdict v[4];
+    S2wWorld w;
+    const S2wHackReport *h = &w.robot[0].hack;
+
+    c.ability[S2W_HACKER].cooldown = 1;
+    blank_world(&w, &c, 7, 7);
+    for (int i = 0; i < 4; i++) {
+        cmd[i].action = S2W_STOP;
+        cmd[i].ability = S2W_ABILITY_NONE;
+    }
+    cmd[0].ability = S2W_HACKER;
+
+    /* The hacker at 0,0 facing south; the others 72, 16 and 9 squared cells away. */
+    put(&w, 0, 0, 0, S2W_SOUTH);
+    put(&w, 1, 6, 6, S2W_NORTH);
+    put(&w, 2, 0, 4, S2W_EAST);
+    put(&w, 3, 3, 0, S2W_WEST);
+    s2w_world_play(&w, cmd, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK(h->found);
+    CHECK_MSG(h->ahead == 0 && h->right == -3 && h->heading == 1,
+              "%d ahead, %d right, heading %d", h->ahead, h->right, h->heading);
+
+    /* As near as robot 2: the lower number is reported. */
+    put(&w, 3, 4, 0, S2W_WEST);
+    s2w_world_play(&w, cmd, v);
+    CHECK_EQ(v[0].ability, S2W_RESULT_OK);
+    CHECK_MSG(h->found && h->ahead == 4 && h->right == 0 && h->heading == 3,
+              "%d ahead, %d right, heading %d", h->ahead, h->right, h->heading);
+    CHECK_EQ(w.robot[0].landed[S2W_HACKER], 2);
 }
 
 /* Robot `i` of world a and robot `j` of world b came out of the same abilities the same. */
@@ -1320,6 +1473,8 @@ TEST(abilities_are_paid_from_the_battery)
 
     c.energy.battery = 1100500;
     c.energy.per_instruction = 2;
+    c.ability[S2W_HACKER].energy = 1000000;
+    c.ability[S2W_HACKER].compute = 50000;
     c.ability[S2W_HACKER].cooldown = 1;
     ability_world(&w, &c);
     put(&w, 0, 0, 0, S2W_EAST);
@@ -1408,6 +1563,74 @@ TEST(random_commands_keep_the_rules_and_repeat_exactly)
         CHECK_MSG(landed[a] > 0, "the %s never had an effect", s2w_ability_name(a));
 }
 
+/* True if robot r is in cell x,y or moving into it. */
+static bool holds(const S2wRobot *r, int x, int y) {
+    return (r->pose.x == x && r->pose.y == y) ||
+           (r->motion == S2W_MOVING && r->target.x == x && r->target.y == y);
+}
+
+TEST(eight_robots_keep_the_rules_and_repeat_exactly)
+{
+    uint64_t digest[2];
+
+    for (int run = 0; run < 2; run++) {
+        S2wWorldConfig c;
+        S2wWorld w;
+        S2wRng pick;
+        uint32_t blocked = 0;
+
+        s2w_world_config_init(&c);
+        c.robot_count = S2W_MAX_ROBOTS;
+        c.maze = maze_config(9, 9, 5, 30);
+        c.move_rounds = 2;
+        c.turn_rounds = 1;
+        c.energy.battery = 0;
+        for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++)
+            c.ability[a].cooldown = 6;
+        make_world(&w, &c);
+        s2w_rng_seed(&pick, 7, 1);
+        while (w.round < 3000 && !s2w_world_over(&w)) {
+            S2wCommand cmd[S2W_MAX_ROBOTS];
+            S2wVerdict v[S2W_MAX_ROBOTS];
+            S2wPose before[S2W_MAX_ROBOTS];
+
+            for (int i = 0; i < S2W_MAX_ROBOTS; i++) {
+                cmd[i].action = (S2wAction)s2w_rng_below(&pick, 5);
+                cmd[i].ability = (int)s2w_rng_below(&pick, 12) < 1 ? (int)s2w_rng_below(&pick, 5)
+                                                                     : S2W_ABILITY_NONE;
+                before[i] = w.robot[i].pose;
+            }
+            s2w_world_play(&w, cmd, v);
+            for (int i = 0; i < S2W_MAX_ROBOTS; i++) {
+                const S2wRobot *r = &w.robot[i];
+                int dx = r->pose.x - before[i].x;
+                int dy = r->pose.y - before[i].y;
+
+                blocked += v[i].action == S2W_RESULT_BLOCKED;
+                CHECK(dx * dx + dy * dy <= 1);
+                for (int d = 0; d < 4 && dx * dx + dy * dy == 1; d++)
+                    if (s2w_dir_dx(d) == dx && s2w_dir_dy(d) == dy)
+                        CHECK_MSG(s2w_maze_is_open(&w.maze, before[i].x, before[i].y, d),
+                                  "round %" PRIu32 ": robot %d went through a wall", w.round, i);
+                /* No two robots are in, or entering, the same cell, but for the station. */
+                for (int j = 0; j < i; j++)
+                    for (int k = 0; k < 2; k++) {
+                        S2wPose p = k == 0 ? r->pose : r->target;
+
+                        if (k == 1 && r->motion != S2W_MOVING)
+                            continue;
+                        CHECK_MSG(!holds(&w.robot[j], p.x, p.y) ||
+                                      (p.x == w.maze.station.x && p.y == w.maze.station.y),
+                                  "round %" PRIu32 ": robots %d and %d meet", w.round, j, i);
+                    }
+            }
+        }
+        CHECK_MSG(blocked > 50, "only %" PRIu32 " moves were blocked", blocked);
+        digest[run] = s2w_world_digest(&w);
+    }
+    CHECK_EQ(digest[0], digest[1]);
+}
+
 TEST(bad_world_settings_are_refused)
 {
     char error[256];
@@ -1419,7 +1642,7 @@ TEST(bad_world_settings_are_refused)
         s2w_world_config_init(&c);
         switch (i) {
         case 0: c.robot_count = 0; break;
-        case 1: c.robot_count = 3; break;
+        case 1: c.robot_count = S2W_MAX_ROBOTS + 1; break;
         case 2: c.cell_mm = 5; break;
         case 3: c.move_rounds = 0; break;
         case 4: c.distance_noise_mm = -1; break;
@@ -1469,6 +1692,8 @@ static const TestCase tests[] = {
     TEST_ENTRY(mazes_and_stations_are_random),
     TEST_ENTRY(maze_generation_is_reproducible),
     TEST_ENTRY(starts_are_random_and_equally_far_from_the_station),
+    TEST_ENTRY(more_starts_are_different_and_equally_far_from_the_station),
+    TEST_ENTRY(every_robot_gets_a_start_and_two_robots_the_same_maze_as_ever),
     TEST_ENTRY(bad_maze_settings_are_refused),
     TEST_ENTRY(moves_and_turns_take_their_configured_rounds),
     TEST_ENTRY(walls_refuse_movement),
@@ -1476,6 +1701,7 @@ static const TestCase tests[] = {
     TEST_ENTRY(random_driving_never_crosses_a_wall),
     TEST_ENTRY(robots_never_share_or_swap_cells),
     TEST_ENTRY(contested_cells_alternate_between_robots),
+    TEST_ENTRY(contested_cells_go_round_among_more_robots),
     TEST_ENTRY(collisions_do_not_depend_on_robot_order),
     TEST_ENTRY(the_station_admits_both_robots_for_a_tie),
     TEST_ENTRY(distance_sensors_read_to_the_nearest_wall),
@@ -1492,12 +1718,15 @@ static const TestCase tests[] = {
     TEST_ENTRY(the_jammer_pulls_other_robots_radar_toward_it),
     TEST_ENTRY(the_hammer_slows_its_victim_a_lot_and_its_user_a_little),
     TEST_ENTRY(the_hacker_locates_the_other_robot_relative_to_itself),
+    TEST_ENTRY(the_hacker_reports_the_nearest_other_robot),
     TEST_ENTRY(robots_can_sabotage_each_other_in_the_same_round),
     TEST_ENTRY(abilities_are_paid_from_the_battery),
     TEST_ENTRY(random_commands_keep_the_rules_and_repeat_exactly),
+    TEST_ENTRY(eight_robots_keep_the_rules_and_repeat_exactly),
     TEST_ENTRY(wall_follower_solves_perfect_mazes),
     TEST_ENTRY(explorer_solves_mazes_with_and_without_loops),
     TEST_ENTRY(two_explorers_can_race_to_the_station),
+    TEST_ENTRY(eight_explorers_can_race_to_the_station),
     TEST_ENTRY(a_whole_run_is_reproducible),
     TEST_ENTRY(bad_world_settings_are_refused),
     TEST_ENTRY(render_draws_walls_station_and_robots),

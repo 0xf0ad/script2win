@@ -32,7 +32,8 @@ scripts/build-firmware.sh path/to/your/project
 ```
 
 `--trace` prints every line sent to the robot and every request it made;
-`--console` prints its `printf` output. `--elf` twice races two robots.
+`--console` prints its `printf` output. `--elf` once per robot races up to
+eight robots in one maze, in slot order (the same file may be given twice).
 `--config` takes a settings file ([configuration.md](configuration.md)).
 
 ## The API
@@ -95,8 +96,11 @@ Consequences:
   executed in the previous round. That number, against `ticks_per_round`,
   shows how much of its budget it is using.
 * An ability takes its `instructions` out of the next round's budget: after
-  `ABILITY_HACKER` (50,000 by default) the firmware gets 50,000 ticks instead
-  of 100,000.
+  `ABILITY_SPEAKER` (10,000 by default) the firmware gets 90,000 ticks instead
+  of 100,000. `ABILITY_HACKER` takes all 100,000 by default, so the firmware
+  does not run in the next round at all: it carries on in the round after,
+  where the verdict, the hacker's answer and that round's readings wait for
+  it. `RobotStatus.round` then goes up by two.
 
 `robot_init()` returns in round 1. Boot comes before that: 4,000,000 ticks for
 ESP-IDF to start, of which it uses about 2,000,000. Anything the firmware does
@@ -130,7 +134,7 @@ how the prices were chosen). At the default prices, in units:
 | a set of readings | 10,000 | when `robot_read_sensors()` gets them |
 | one cell of travel | 50,000 | when the move starts |
 | a quarter turn | 25,000 | when the turn starts |
-| an ability | 205,000 to 1,050,000 | when it is accepted ([abilities.md](abilities.md)) |
+| an ability | 205,000 to 1,100,000; the jammer 10,000, then 1,000,000 for each round it broadcasts in | when it is accepted ([abilities.md](abilities.md)) |
 | sleeping, `robot_get_status()`, a refused move or ability | 0 | |
 
 A full battery holds 100,000,000. `RobotStatus.battery` is what is left at the
@@ -177,8 +181,8 @@ of one.
 `robot_use_ability()` uses one of four sabotage abilities this round:
 `ABILITY_SPEAKER` scrambles nearby robots' distance sensors,
 `ABILITY_JAMMER` misleads their radar, `ABILITY_HAMMER` slows down a robot in
-the cell in front, and `ABILITY_HACKER` asks the station where the other robot
-is. [abilities.md](abilities.md) has the rules, the verdicts and the defaults;
+the cell in front, and `ABILITY_HACKER` asks the station where the nearest
+other robot is. [abilities.md](abilities.md) has the rules, the verdicts and the defaults;
 `MatchInfo.abilities[]` has the settings of the match being played.
 
 * The verdict comes at the start of the next round, in
@@ -192,7 +196,7 @@ is. [abilities.md](abilities.md) has the rules, the verdicts and the defaults;
 
 The saboteur example uses all four.
 
-The full rules, including what happens when two robots want the same cell, are
+The full rules, including what happens when robots want the same cell, are
 in [simulator.md](simulator.md).
 
 ## Rules for firmware
@@ -217,7 +221,7 @@ in [simulator.md](simulator.md).
 |---|---|
 | `firmware/examples/wall_follower` | The smallest useful robot. Always arrives in a maze without loops; may circle forever in one with loops. |
 | `firmware/examples/explorer` | Maps the maze and heads for the nearest unexplored cell; arrives in any maze. It is the C version of the simulator's native explorer and makes the same moves. Its map fits mazes up to about 60 × 60 cells; at 80 × 80 it runs out of memory and says so. The exploring is in the `maze_explorer` component (`firmware/examples/components`), which other robots can reuse. |
-| `firmware/examples/saboteur` | The explorer, steered by the radar toward the station, using all four abilities on the other robot: it hacks every 100 rounds, then uses the speaker or the jammer if the other robot is near, and the hammer when it blocks the way. Keeps a quarter of its battery for driving. |
+| `firmware/examples/saboteur` | The explorer, steered by the radar toward the station, using all four abilities: it hacks every 100 rounds, then uses the speaker or the jammer if the nearest robot is near, and the hammer when a robot blocks the way. Keeps a quarter of its battery for driving. |
 | `firmware/tests/sdk_check` | Test firmware: exercises each SDK call and reboots itself. |
 | `firmware/tests/ability_check` | Test firmware: uses every ability in a fixed order and prints what it reads, for two robots set face to face. |
 | `firmware/tests/hog` | Test firmware: spins on three tasks forever, to run its battery down. |

@@ -7,8 +7,8 @@
  * whose route plus straight-line distance to the station is shortest, as
  * the radar read next to it. On the way it uses the four abilities:
  *
- *   HACKER   every HACK_EVERY rounds, to find out where the other robot is;
- *   SPEAKER  when the last answer put the other robot within the speaker's
+ *   HACKER   every HACK_EVERY rounds, to find out where the nearest robot is;
+ *   SPEAKER  when the last answer put that robot within the speaker's
  *            reach: its distance sensors read nonsense for a while;
  *   JAMMER   when it was within JAM_CELLS: its radar reads short, pulled
  *            toward this robot;
@@ -71,7 +71,7 @@ static bool target_within(const Saboteur *s, const RobotStatus *st, int64_t mm) 
 /*
  * The ability to use this round, or ABILITY_NONE: the hammer if a robot just
  * blocked the move ahead, else the speaker or the jammer if a recent hack put
- * the other robot within its reach, else a hack when one is due. Each only if
+ * the nearest robot within its reach, else a hack when one is due. Each only if
  * ready() allows it.
  */
 static Ability choose(Saboteur *s, const RobotStatus *st, bool blocked_ahead) {

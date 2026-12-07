@@ -28,17 +28,19 @@ What works:
   match. Two example robots, a wall follower and a maze-mapping explorer, reach
   the station, taking exactly the same path as the native agents they were
   ported from.
-* **Energy and two robots:** every robot has a battery that pays for its
-  instructions, readings, moves and turns, and shuts down when it is empty.
-  Two firmware race under the same budget, battery and prices, their emulators
-  running at the same time. Running them at once or one after the other gives
-  the same match, round for round, and a robot's match does not depend on how
-  much its opponent computes. A TOML file sets the rules.
+* **Energy and up to eight robots:** every robot has a battery that pays for
+  its instructions, readings, moves and turns, and shuts down when it is
+  empty. Two to eight firmware race in the same maze under the same budget,
+  battery and prices, their emulators running at the same time, each from its
+  own start at the same distance from the station. Running them at once or one
+  after the other gives the same match, round for round, and a robot's match
+  does not depend on how much its opponents compute. A TOML file sets the
+  rules.
 * **Abilities:** a robot can use a speaker (scrambles nearby robots' distance
   sensors), a jammer (misleads their radar), a hammer (slows down a robot in
-  front) or a hacker (asks the station where the other robot is). Each costs
-  energy and instructions and has a cooldown; the world checks every request
-  and resolves both robots' requests of a round together. The saboteur example
+  front) or a hacker (asks the station where the nearest other robot is).
+  Each costs energy and instructions and has a cooldown; the world checks
+  every request and resolves all robots' requests of a round together. The saboteur example
   uses all four.
 * **Replays and tournaments:** a match can be recorded to a replay file, played
   again in the emulator to check it line by line, and watched in a browser: the

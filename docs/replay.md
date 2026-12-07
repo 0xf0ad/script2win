@@ -64,7 +64,7 @@ The page shows:
   pointing where it faces. Trails show where each robot has been.
 * **What the abilities did:** the speaker's reach spreading out from the robot
   that used it, the jammer's signal around a jamming robot, the hammer's blow,
-  and a dashed line from a hacker to where it was told the other robot is.
+  and a dashed line from a hacker to where it was told the nearest robot is.
   Scrambled sensors show as specks around a robot, a hammer's slowdown as a
   dashed ring.
 * **Sensor readings** (switched on below the maze): the four distances each
@@ -75,8 +75,9 @@ The page shows:
   energy it used by kind, its moves, turns and bumps, and its firmware's hash.
 * **Events:** abilities used, refused or missed, bumps, arrivals, an empty
   battery. Select one to go to its round.
-* **The timeline**, with marks where abilities were used (one robot above, the
-  other below) and flags where robots arrived. Play and pause with the button
+* **The timeline**, with marks where abilities were used (with two robots,
+  one above, the other below; with more, a lane each) and flags where robots
+  arrived. Play and pause with the button
   or Space; step with the arrow keys (Shift: 10 rounds), Home and End.
 * **Two charts:** battery left (or energy used, without a battery) and the
   instructions each robot executed per round against its budget. Point at one
@@ -84,6 +85,18 @@ The page shows:
 * **Console output** of each robot up to the round shown, this round's in
   full colour.
 * **Every round as a table**, and the match settings and firmware hashes.
+
+Each robot keeps its colour everywhere: up to eight, checked for contrast in
+both light and dark. Eight colours cannot all be told apart with every kind of
+colour blindness, so each robot also carries its slot number in the maze, and
+the panels, events and table name it. Robots running the same firmware are
+named by slot, "explorer #0", "explorer #3". With more than two robots the
+panels move below the maze, side by side.
+
+The maze, the timeline and the charts are drawn in whole pixels and scaled
+up without smoothing; titles use a pixel font built into the page, with the
+real text kept for screen readers. The page follows the browser's light or
+dark setting.
 
 The viewer is `viewer/viewer.html` in the source tree: one file of HTML, CSS
 and plain JavaScript. The build compiles it into the tools
@@ -152,7 +165,7 @@ Digests are hex strings rather than numbers because JavaScript cannot hold
 
 A replay is about 350 bytes per round with two robots: 120 KB for a
 300-round match, 700 KB for the full 2,000 rounds. Its page is the replay
-plus 58 KB of viewer.
+plus 75 KB of viewer.
 
 ## Who wins
 

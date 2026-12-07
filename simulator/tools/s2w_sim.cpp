@@ -24,7 +24,7 @@ static const char usage[] =
     "  --size WxH        sides from 3 to 255 (default 15x15)\n"
     "  --loops P         percent of extra walls removed, 0 to 100 (default 10)\n"
     "  --agent NAME      explore, wall or none (default explore)\n"
-    "  --robots N        1 or 2; both run the same agent (default 1)\n"
+    "  --robots N        1 to 8; all run the same agent (default 1)\n"
     "  --noise MM        distance sensor noise (default 10)\n"
     "  --move-rounds N   rounds per cell (default 4)\n"
     "  --turn-rounds N   rounds per quarter turn (default 2)\n"
@@ -168,14 +168,25 @@ int main(int argc, char **argv) {
             printf(" (%" PRIu32 " cells travelled, %" PRIu32 " bumps)\n", r->moves, r->bumps);
             print_energy(&r->energy, config.energy.battery);
         }
-        if (config.robot_count == 2) {
-            int64_t a = world.robot[0].finished_round;
-            int64_t b = world.robot[1].finished_round;
+        if (config.robot_count > 1) {
+            /* The first to arrive wins; several first in the same round tie. */
+            int64_t first = -1;
+            int winner = -1;
 
-            if (a == b)
-                puts(a < 0 ? "nobody arrived" : "a tie");
+            for (int i = 0; i < config.robot_count; i++) {
+                int64_t f = world.robot[i].finished_round;
+
+                if (f < 0 || (first >= 0 && f > first))
+                    continue;
+                winner = first == f ? -1 : i;
+                first = f;
+            }
+            if (first < 0)
+                puts("nobody arrived");
+            else if (winner < 0)
+                puts("a tie");
             else
-                printf("robot %d wins\n", (b < 0 || (a >= 0 && a < b)) ? 0 : 1);
+                printf("robot %d wins\n", winner);
         }
         s2w_world_render(&world, &picture);
         print(&picture);

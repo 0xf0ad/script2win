@@ -170,8 +170,8 @@ TEST(sha256_matches_the_standard_vectors) {
 
 /* ---- who wins ----------------------------------------------------------- */
 
-/* A 9 x 9 world with two robots, and the path length from every cell. */
-static void two_robot_world(S2wWorld *w, std::vector<int> *distance) {
+/* A 9 x 9 world with `robots` robots, and the path length from every cell. */
+static void robot_world(S2wWorld *w, int robots, std::vector<int> *distance) {
     S2wWorldConfig c;
     char error[256];
 
@@ -179,7 +179,7 @@ static void two_robot_world(S2wWorld *w, std::vector<int> *distance) {
     c.maze.width = 9;
     c.maze.height = 9;
     c.maze.seed = 7;
-    c.robot_count = 2;
+    c.robot_count = robots;
     CHECK_MSG(s2w_world_init(w, &c, error, sizeof error) == 0, "%s", error);
     s2w_maze_distances(&w->maze, w->maze.station.x, w->maze.station.y, distance);
 }
@@ -201,7 +201,7 @@ TEST(the_first_to_arrive_wins_else_the_nearer) {
     std::vector<int> distance;
     S2wOutcome o;
 
-    two_robot_world(&w, &distance);
+    robot_world(&w, 2, &distance);
     /* One arrives: it wins, whatever the other's position. */
     w.robot[0].finished_round = -1;
     w.robot[1].finished_round = 40;
@@ -231,6 +231,39 @@ TEST(the_first_to_arrive_wins_else_the_nearer) {
     CHECK_EQ(o.winner, -1);
     CHECK_EQ(o.reason, S2W_OUTCOME_EQUALLY_NEAR);
     CHECK(strcmp(s2w_outcome_reason_name(o.reason), "equally near") == 0);
+}
+
+TEST(among_more_robots_the_first_alone_wins_else_the_nearest_alone) {
+    S2wWorld w;
+    std::vector<int> distance;
+    S2wOutcome o;
+
+    robot_world(&w, 4, &distance);
+    put(&w, &distance, 0, 6);
+    /* Robots 2 and 3 arrive first, together: a draw, though robot 1 arrives later. */
+    w.robot[1].finished_round = 50;
+    w.robot[2].finished_round = 40;
+    w.robot[3].finished_round = 40;
+    s2w_match_outcome(&w, &o);
+    CHECK_EQ(o.winner, -1);
+    CHECK_EQ(o.reason, S2W_OUTCOME_SAME_ROUND);
+    w.robot[2].finished_round = 39;
+    s2w_match_outcome(&w, &o);
+    CHECK_EQ(o.winner, 2);
+    CHECK_EQ(o.reason, S2W_OUTCOME_ARRIVED_FIRST);
+    CHECK_EQ(o.path_left[0], 6);
+    /* Nobody arrives: the nearest alone wins; two as near draw. */
+    put(&w, &distance, 1, 4);
+    put(&w, &distance, 2, 3);
+    put(&w, &distance, 3, 5);
+    s2w_match_outcome(&w, &o);
+    CHECK_EQ(o.winner, 2);
+    CHECK_EQ(o.reason, S2W_OUTCOME_NEARER);
+    put(&w, &distance, 1, 3);
+    s2w_match_outcome(&w, &o);
+    CHECK_EQ(o.winner, -1);
+    CHECK_EQ(o.reason, S2W_OUTCOME_EQUALLY_NEAR);
+    CHECK(o.path_left[1] == 3 && o.path_left[2] == 3 && o.path_left[3] == 5);
 }
 
 /* ---- tournaments -------------------------------------------------------- */
@@ -484,9 +517,9 @@ static S2wHost host(void) {
     return h;
 }
 
-/* Records the saboteur against the explorer on a small maze into `path`. */
+/* Records `count` robots (two unless set) on a small maze into `path`. */
 static void record(const S2wHost *h, const char *path, const S2wEntrant *robots,
-                   uint32_t console_max, S2wReplayResult *result) {
+                   uint32_t console_max, S2wReplayResult *result, int count = 2) {
     S2wMatchConfig c;
     char error[4096];
     FILE *f = fopen(path, "wb");
@@ -498,7 +531,7 @@ static void record(const S2wHost *h, const char *path, const S2wEntrant *robots,
     c.world.maze.width = 9;
     c.world.maze.height = 9;
     c.max_rounds = 400;
-    c.robot_count = 2;
+    c.robot_count = count;
     rc = s2w_replay_record(&c, h, robots, console_max, s2w_replay_write_line, f, result, error,
                            sizeof error);
     CHECK(fclose(f) == 0);
@@ -576,6 +609,34 @@ TEST(a_recorded_match_plays_again_the_same) {
         CHECK(!contains(&lines[i], "\"console\""));
     CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
     CHECK(v.same);
+}
+
+TEST(a_match_of_four_robots_records_and_plays_again_the_same) {
+    S2wHost h = host();
+    S2wEntrant robots[4];
+    S2wReplayResult r;
+    S2wVerifyResult v;
+    char path[PATH_MAX];
+    char error[4096];
+    std::vector<std::vector<char> > lines;
+    S2wJsonSpan header;
+    S2wJsonSpan end;
+
+    two_entrants(robots);
+    two_entrants(robots + 2);
+    scratch_path(path, sizeof path, "four.jsonl");
+    record(&h, path, robots, 64, &r, 4);
+    lines = lines_of(path);
+    header = s2w_json_span(lines[0].data(), lines[0].size());
+    end = s2w_json_span(lines.back().data(), lines.back().size());
+    CHECK(s2w_json_element(s2w_json_member(header, "robots"), 3).text != NULL);
+    CHECK(s2w_json_element(s2w_json_member(header, "robots"), 4).text == NULL);
+    CHECK(s2w_json_element(s2w_json_member(header, "starts"), 3).text != NULL);
+    CHECK(s2w_json_element(s2w_json_member(end, "finished"), 3).text != NULL);
+    CHECK(s2w_json_element(s2w_json_member(end, "path_left"), 3).text != NULL);
+    CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+    CHECK_MSG(v.same, "line %zu: %s", v.line, v.detail);
+    CHECK_EQ(v.lines, lines.size());
 }
 
 TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
@@ -698,12 +759,14 @@ static const TestCase tests[] = {
     TEST_ENTRY(json_reader_finds_members_and_refuses_bad_text),
     TEST_ENTRY(sha256_matches_the_standard_vectors),
     TEST_ENTRY(the_first_to_arrive_wins_else_the_nearer),
+    TEST_ENTRY(among_more_robots_the_first_alone_wins_else_the_nearest_alone),
     TEST_ENTRY(the_schedule_pairs_everyone_on_every_seed_in_both_slots),
     TEST_ENTRY(results_lines_read_back_and_bad_ones_are_refused),
     TEST_ENTRY(standings_rank_by_points_then_each_tie_break),
     TEST_ENTRY(the_entrants_file_names_robots_and_finds_their_firmware),
     TEST_ENTRY(pages_hold_their_data_in_one_place),
     TEST_ENTRY(a_recorded_match_plays_again_the_same),
+    TEST_ENTRY(a_match_of_four_robots_records_and_plays_again_the_same),
     TEST_ENTRY(verify_names_the_first_difference_and_refuses_other_firmware),
     TEST_ENTRY(a_replay_finds_firmware_named_relative_to_itself),
 };

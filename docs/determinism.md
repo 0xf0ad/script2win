@@ -30,8 +30,10 @@ NixOS), not a proof.
 | `an_opponent_affects_a_robot_only_through_the_world` | a robot's rounds against an opponent that burns its whole budget and against one that idles |
 | `each_robot_gets_its_own_random_numbers` | each robot's `esp_random()` across repeats, slots and seeds |
 | `two_robots_sabotage_each_other_in_the_same_rounds` | two robots using every ability on each other, run at once and in turn |
+| `eight_robot_matches_are_the_same_run_at_once_or_in_turn` | eight robots of three kinds in one maze, using abilities, run in turn and at once: every robot's reports, batteries and the world |
 | `the_saboteur_slows_the_explorer_down` | the saboteur against the explorer, run at once and in turn |
 | `a_recorded_match_plays_again_the_same` (replay) | a recorded match played again from its replay: every line, byte for byte |
+| `a_match_of_four_robots_records_and_plays_again_the_same` (replay) | the same with four robots |
 | `tournament_from_end_to_end` (replay) | a 12-match tournament played with 1 and with 4 matches at once, and one stopped and resumed: every file |
 | `random_commands_keep_the_rules_and_repeat_exactly` (simulator) | 5,000 rounds of random moves and abilities, twice: every verdict and the world |
 
@@ -54,26 +56,35 @@ repeatedly and compared with a first run:
 A race like this is more likely on a loaded machine, which is why the tool runs
 many emulators at once.
 
-## Two robots at once
+## Robots at once
 
-`tests/stress/match_stress.cpp` plays one two-robot match (the explorer
-against the wall follower, 9 × 9, no loops; or, with `sabotage`, two
-saboteurs using all four abilities, 9 × 9 with loops) many times, several
-matches at once, and compares each with a reference played with the robots
-in turn.
-Each match runs two QEMU processes at once, so 8 matches at once keep 16
-busy on the 8-thread test machine.
+`tests/stress/match_stress.cpp` plays one match many times, several matches
+at once, and compares each with a reference played with the robots in turn.
+The match is one of three: the explorer against the wall follower (9 × 9, no
+loops); with `sabotage`, two saboteurs using all four abilities (9 × 9 with
+loops); with `crowd`, eight robots in one maze, three saboteurs among
+explorers and wall followers (11 × 11 with loops).
+Each match runs one QEMU process per robot at once, so 8 two-robot matches
+at once keep 16 busy on the 8-thread test machine, and 3 crowds 24.
 
-| Pair | Seed | Matches at once | Rounds per match | Matches that differed |
+| Match | Seed | Matches at once | Rounds per match | Matches that differed |
 |---|---|---|---|---|
 | race | 2 | 8 | 353 | 0 of 400 |
 | race | 7 | 12 | 580 | 0 of 200 |
 | race (Milestone 5 build) | 2 | 8 | 353 | 0 of 160 |
 | sabotage | 2 | 8 | 385 | 0 of 160 |
 | sabotage | 7 | 12 | 696 | 0 of 120 |
+| sabotage, a hack takes a whole round | 2 | 8 | 429 | 0 of 160 |
+| sabotage, after the change to any number of robots | 2 | 8 | 429 | 0 of 160 |
+| crowd | 2 | 2 | 1,226 | 0 of 24 |
+| crowd | 2 | 3 | 1,226 | 0 of 80 |
+| crowd | 7 | 2 | 2,000 (the limit) | 0 of 40 |
 
 An ability changes the next round's budget (its instructions are taken from
-it), so the sabotage runs also cover rounds of different lengths.
+it), so the sabotage runs also cover rounds of different lengths. In the last
+run a hack takes a whole round, as at today's defaults, so the saboteurs also
+skip rounds and pick up where they left off. The crowds add contested cells
+among many robots, and the hacker choosing the nearest of them.
 
 ## What this does not establish
 

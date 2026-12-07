@@ -6,9 +6,9 @@ opponent's way or to find it:
 | Ability | What it does | Default energy | Instructions | Cooldown | Lasts |
 |---|---|---|---|---|---|
 | `SPEAKER` (1) | every other robot within 1,000 mm, in a straight line, reads random distances | 500,000 | 10,000 | 80 rounds | 20 rounds |
-| `JAMMER` (2) | broadcasts a signal 4 times as strong as the station's: other robots' radar reads short, pulled toward the jammer | 50,000 per round | 10,000 | 80 rounds | 40 rounds |
-| `HAMMER` (3) | hits a robot in, or entering, the cell in front: its moves and turns take 3 times as long; the user's take 1.25 times as long | 200,000 | 5,000 | 40 rounds | 60 rounds |
-| `HACKER` (4) | the station tells the user where the other robot is, relative to itself, and which way it faces | 1,000,000 | 50,000 | 50 rounds | one answer |
+| `JAMMER` (2) | broadcasts a signal 4 times as strong as the station's: other robots' radar reads short, pulled toward the jammer | 1,000,000 per round | 10,000 | 100 rounds | 30 rounds |
+| `HAMMER` (3) | hits a robot in, or entering, the cell in front: its moves and turns take 3 times as long (a setting can slow the user's too; not by default) | 200,000 | 5,000 | 40 rounds | 60 rounds |
+| `HACKER` (4) | the station tells the user where the nearest other robot is, relative to itself, and which way it faces | 1,000,000 | 100,000, a whole round | 100 rounds | one answer |
 
 `ABILITY_NONE` (0) does nothing. Every value is a setting; see
 [configuration.md](configuration.md) (`[speaker]`, `[jammer]`, `[hammer]`,
@@ -48,19 +48,24 @@ with any other charge ([energy.md](energy.md)).
 
 **Energy.** Charged from the battery and booked under `abilities` in the
 robot's energy record. The jammer is the exception: it costs `energy_per_round`
-in every round it broadcasts in, not once, so 40 rounds cost 2,000,000 at the
-defaults. It stops broadcasting, and costs nothing more, once its battery is
-empty or it has reached the station.
+in every round it broadcasts in, not once, so 30 rounds cost 30,000,000 at the
+defaults, almost a third of a full battery. It stops broadcasting, and costs
+nothing more, once its battery is empty or it has reached the station.
 
 **Instructions.** An ability is work the robot's own processor does: the
 match takes `instructions_per_use` from the user's instruction budget in the
-next round, which gets 100,000 − 50,000 = 50,000 ticks after a hack, for
+next round, which gets 100,000 − 10,000 = 90,000 ticks after a speaker, for
 example. Those instructions are charged at the CPU price
 (`cpu_energy_per_instruction`) under `abilities`. The firmware does not run
 them itself: they are the price of a sensor or radio peripheral the emulated
-chip does not have, so the firmware simply has less time in that round. A
-match refuses settings in which an enabled ability's instructions are not
-less than the round's budget.
+chip does not have, so the firmware simply has less time in that round.
+
+They can take the whole round, as the hacker's do at the defaults. Then the
+firmware does not run in that round at all, and what the round would have
+brought it (the verdict, the hacker's answer, the readings it asked for)
+waits for the next one, in which it carries on: `RobotStatus.round` goes up
+by two. A motion already under way carries on. A match refuses settings in
+which an enabled ability's instructions are more than the round's budget.
 
 **Cooldown.** An ability used in round *j* can be used again in round
 *j* + `cooldown_rounds`.
@@ -98,20 +103,26 @@ in force in rounds *j* + 1 to *j* + *n*, inclusive.
   *j* + *n*, every move or turn the victim starts takes
   `victim_slowdown_percent` % longer; the user is burdened for the same rounds
   even when it misses, and its own take `user_slowdown_percent` % longer. Both
-  add up for a robot that is both: at the defaults a quarter turn takes
-  2 × (100 + 200 + 25) / 100 = 6.5, rounded up to 7 rounds. A motion's length
-  is fixed when it starts: a motion already under way is not slowed, and one
-  started under a slowdown keeps its length after the slowdown ends. The user
-  cannot start a move or a turn in the round it swings (`BUSY`).
+  add up for a robot that is both: with `user_slowdown_percent` = 25, a
+  quarter turn takes 2 × (100 + 200 + 25) / 100 = 6.5, rounded up to 7
+  rounds. A motion's length is fixed when it starts: a motion already under
+  way is not slowed, and one started under a slowdown keeps its length after
+  the slowdown ends. The user cannot start a move or a turn in the round it
+  swings (`BUSY`).
 * **Hacker.** At the end of round *j*, after this round's motions, the station
-  reports the first other robot still in the maze: the number of cells it is
-  ahead of the user (negative: behind), to its right (negative: left), and its
-  heading relative to the user's (0 the same way, 1 a quarter turn right,
-  2 facing the other way, 3 a quarter turn left). A robot in the middle of a
+  reports the nearest other robot still in the maze, by straight-line
+  distance between cells (on a tie, the one with the lower robot number):
+  the number of cells it is ahead of the user (negative: behind), to its
+  right (negative: left), and its heading relative to the user's (0 the same
+  way, 1 a quarter turn right, 2 facing the other way, 3 a quarter turn
+  left). A robot in the middle of a
   move counts as in the cell it is leaving. If no other robot is in the maze,
   the answer says so (`found = false`), still with `RESULT_OK`. The answer
   comes with the verdict at the start of round *j* + 1, on its own `H` line,
   and stays readable through `robot_get_hack_report()` until the next one.
+  When the hacker's instructions take the whole of round *j* + 1, as at the
+  defaults, the robot does not run in it, and the answer (still about the
+  end of round *j*) arrives at the start of round *j* + 2.
 
 Every robot that is hit is told nothing about it: it has to notice its
 readings or its motions going wrong. Each robot's `used` and `landed` counters
@@ -143,8 +154,8 @@ cases well defined:
   speed this time; its next motion is slowed.
 * A robot that moves out of speaker range in the round the speaker is used
   is still hit: it was in range at the start of the round.
-* A hacker reports where the other robot is after this round's motions,
-  including a move that just ended.
+* A hacker reports where the nearest other robot is after this round's
+  motions, including a move that just ended.
 * A robot that reaches the station is out of play for every ability from the
   next round on: it cannot be targeted, it is not reported, and its jammer
   stops.
@@ -155,50 +166,55 @@ same result and for the rules above. The match tests run the abilities in
 real firmware: two robots face to face hit each other with every ability in
 the same rounds, and a control match with harmless settings shows that each
 effect starts and ends in exactly the configured rounds (see
-`two_robots_sabotage_each_other_in_the_same_rounds`).
+`two_robots_sabotage_each_other_in_the_same_rounds`, which sets the abilities
+its timeline is written for). `a_hack_that_takes_a_whole_round_skips_the_next_one`
+checks that a robot whose hack takes a whole round skips the next one and gets
+the verdict and the answer in the round after, run at once or in turn.
 
-## How the defaults were chosen
+## The defaults
 
 The defaults are a starting point for play-testing, not a balance that has
-been tested in many matches. The reasoning:
+been tested in many matches. What they amount to:
 
 * **Prices against racing.** The example robots spend about 38,000 units a
   round on thinking, reading and moving ([energy.md](energy.md)). One use
-  costs what they spend in 5 rounds (the hammer) to 53 rounds (the jammer,
-  broadcasting for its full 40 rounds), so a robot can afford several per
-  match but not one every cooldown.
-* **The hacker** is the most expensive, in energy and in instructions (half
-  a round), because knowing where the other robot is makes the other three
-  much more useful.
+  costs what they spend in 5 rounds (the hammer, 205,000) to 29 rounds (the
+  hacker, 1,100,000). The jammer is in a class of its own: 30,010,000 for a
+  full 30 rounds of broadcasting, what they spend in about 790 rounds.
+* **The hacker** takes a whole round of instructions, so its user skips the
+  next round, and recharges in 100 rounds. Knowing where the nearest robot
+  is makes the other three much more useful.
 * **The hammer** needs the robots to be next to each other, so it is cheap
   and recharges fastest, and hurts most: a victim needs 12 rounds per cell
-  instead of 4 for 60 rounds.
+  instead of 4 for 60 rounds. The user is not slowed.
 * **The speaker** reaches 5 cells in any direction and blinds the distance
   sensors for 20 rounds, long enough to wreck an explorer's map if it trusts
   every reading.
-* **The jammer** misleads the radar only, so it costs little per round, but
-  its cost adds up the longer it broadcasts.
+* **The jammer** misleads the radar only, and costs the most by far: two full
+  uses take 60% of a battery.
 
 ## Measured: the saboteur against the explorer
 
 The saboteur example against the explorer, default settings (15 × 15, 10%
 loops), with the abilities on and then switched off (`--no-abilities`):
 
-| Seed | Explorer arrives (on / off) | Explorer's bumps (on / off) | Saboteur arrives (on / off) | Saboteur's uses |
-|---|---|---|---|---|
-| 1 | 297 / 259 | 15 / 0 | 215 / 215 | 7 |
-| 2 | 1,120 / 1,106 | 27 / 0 | 693 / 693 | 13 |
-| 3 | 1,347 / 1,202 | 22 / 0 | 821 / 711 | 14 |
-| 4 | 484 / 477 | 3 / 0 | 420 / 420 | 7 |
-| 5 | 1,967 / 843 | 45 / 0 | 1,028 / 657 | 30 |
+| Seed | Explorer arrives (on / off) | Explorer's bumps (on / off) | Saboteur arrives (on / off) | Saboteur's uses | Saboteur's battery left (on) |
+|---|---|---|---|---|---|
+| 1 | 298 / 259 | 21 / 0 | 439 / 215 | 7 | 17,065,639 |
+| 2 | 1,106 / 1,106 | 17 / 0 | 809 / 693 | 7 | 652,687 |
+| 3 | 1,348 / 1,202 | 23 / 0 | 641 / 711 | 7 | 8,232,495 |
+| 4 | 526 / 477 | 4 / 0 | 479 / 420 | 7 | 15,958,415 |
+| 5 | 1,791 / 843 | 30 / 0 | 703 / 657 | 8 | 5,668,933 |
 
-The saboteur wins all ten, because it steers by the radar. The abilities
-always cost the explorer time, mostly through the speaker: scrambled
-readings send it into walls it never hits otherwise. They can cost the
-saboteur time too. The hammer burdens it, a hack leaves it half a round to
-think in, and its route changes with the explorer's. Two saboteurs against
-each other use all four abilities, and both arrive in every match tried.
-`the_saboteur_slows_the_explorer_down` checks seed 1.
+The saboteur wins nine of the ten, because it steers by the radar; with its
+abilities on, it loses seed 1. The abilities always cost the explorer bumps,
+mostly through the speaker: scrambled readings send it into walls it never
+hits otherwise. They cost the saboteur too: each hack takes a round from it,
+its route changes with the explorer's, and its two jammer uses take
+60,000,000 of its battery, so it arrives with little left (under 1% on
+seed 2). Two saboteurs against each other, on seeds 1 to 5, use all four
+abilities, and in three of the ten robots the battery ran out before the
+station. `the_saboteur_slows_the_explorer_down` checks seed 1.
 
 ## Limitations
 
@@ -208,5 +224,4 @@ each other use all four abilities, and both arrive in every match tried.
 * Robots are not told when they are hit; there is no "health".
 * An ability's instructions are taken from the next round's budget rather
   than run as real code, as explained above.
-* With more than two robots, the hacker reports only the first other robot
-  in slot order.
+* The hacker reports one robot, the nearest, never all of them.

@@ -48,27 +48,27 @@ A key left out keeps its default.
 | | `sensor_energy_per_read` | 10,000 | 0 – 2^31 − 1 | |
 | `speaker` | `enabled` | true | true, false | |
 | | `energy_per_use` | 500,000 | 0 – 2^31 − 1 | |
-| | `instructions_per_use` | 10,000 | 0 – 2^31 − 1 | taken from the user's next round; below `instruction_budget_per_round` |
+| | `instructions_per_use` | 10,000 | 0 – 2^31 − 1 | taken from the user's next round; at most `instruction_budget_per_round`, and then the user does not run in that round |
 | | `cooldown_rounds` | 80 | 1 – 1,000,000 | from one use to the next |
 | | `effect_rounds` | 20 | 0 – 1,000,000 | how long the readings are scrambled |
 | | `range_mm` | 1,000 | 0 – 2^31 − 1 | in a straight line |
 | `jammer` | `enabled` | true | true, false | |
-| | `energy_per_round` | 50,000 | 0 – 2^31 − 1 | in every round it broadcasts in |
+| | `energy_per_round` | 1,000,000 | 0 – 2^31 − 1 | in every round it broadcasts in |
 | | `instructions_per_use` | 10,000 | 0 – 2^31 − 1 | as above |
-| | `cooldown_rounds` | 80 | 1 – 1,000,000 | |
-| | `effect_rounds` | 40 | 0 – 1,000,000 | how long it broadcasts |
+| | `cooldown_rounds` | 100 | 1 – 1,000,000 | |
+| | `effect_rounds` | 30 | 0 – 1,000,000 | how long it broadcasts |
 | | `signal_percent` | 400 | 0 – 100,000 | its strength, in % of the station's |
 | `hammer` | `enabled` | true | true, false | |
 | | `energy_per_use` | 200,000 | 0 – 2^31 − 1 | |
 | | `instructions_per_use` | 5,000 | 0 – 2^31 − 1 | as above |
 | | `cooldown_rounds` | 40 | 1 – 1,000,000 | |
-| | `effect_rounds` | 60 | 0 – 1,000,000 | how long both robots are slowed |
+| | `effect_rounds` | 60 | 0 – 1,000,000 | how long the victim (and the user, if `user_slowdown_percent` is set) is slowed |
 | | `victim_slowdown_percent` | 200 | 0 – 100,000 | how much longer the victim's moves and turns take |
-| | `user_slowdown_percent` | 25 | 0 – 100,000 | how much longer the user's take |
+| | `user_slowdown_percent` | 0 | 0 – 100,000 | how much longer the user's take |
 | `hacker` | `enabled` | true | true, false | |
 | | `energy_per_use` | 1,000,000 | 0 – 2^31 − 1 | |
-| | `instructions_per_use` | 50,000 | 0 – 2^31 − 1 | as above |
-| | `cooldown_rounds` | 50 | 1 – 1,000,000 | |
+| | `instructions_per_use` | 100,000 | 0 – 2^31 − 1 | as above: a whole round at the default budget |
+| | `cooldown_rounds` | 100 | 1 – 1,000,000 | |
 
 The rules behind them are in [simulator.md](simulator.md) (maze, movement,
 sensors), [energy.md](energy.md) (energy and how the prices were chosen),

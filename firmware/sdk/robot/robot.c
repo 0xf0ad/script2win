@@ -91,7 +91,7 @@ static void on_info(const char *s) {
     if (parse_fields(s, f, 13) != 13 || f[0] != ROBOT_PROTOCOL_VERSION)
         return;
 
-        s_info.cell_mm = f[1];
+    s_info.cell_mm = f[1];
     s_info.maze_width = f[2];
     s_info.maze_height = f[3];
     s_info.move_rounds = f[4];

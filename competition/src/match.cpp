@@ -19,6 +19,7 @@ typedef struct MatchRobot {
     int move_result;
     uint32_t ability_seq;
     int ability_result;
+    uint32_t hack_sent;  /* the round of the last hacker's answer sent, 0: none */
     uint64_t last_instructions; /* executed in its previous round */
     S2wMatchRobotStats stats;
 } MatchRobot;
@@ -84,12 +85,15 @@ S2wMatch *s2w_match_open(const S2wMatchConfig *c, char *error, size_t error_size
                                     "2^32) and max_rounds must be positive");
         return NULL;
     }
-    /* An ability's instructions come out of one round, and leave at least one tick. */
+    /*
+     * An ability's instructions come out of one round: at most all of it, and
+     * then the robot does not run in that round.
+     */
     for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
         const S2wAbilityConfig *ab = &c->world.ability[a];
 
-        if (ab->enabled && ab->compute >= 0 && (uint64_t)ab->compute >= c->round_ticks) {
-            snprintf(error, error_size, "the %s's compute (%" PRId64 ") must be below "
+        if (ab->enabled && ab->compute >= 0 && (uint64_t)ab->compute > c->round_ticks) {
+            snprintf(error, error_size, "the %s's compute (%" PRId64 ") must be at most "
                      "round_ticks (%" PRIu64 ")", s2w_ability_name(a), ab->compute,
                      c->round_ticks);
             return NULL;
@@ -258,9 +262,14 @@ static void format_input(S2wMatch *m, int i, S2wRobotRound *log) {
                                            sizeof log->input - len);
         r->send_info = false;
     }
-    /* The station's answer to a hacker used in the round just played. */
-    if (wr->hack.round != 0 && wr->hack.round == m->world.round)
+    /*
+     * The station's answer to a hacker, in the first round the robot runs
+     * after using it: the next one, unless its instructions took that round.
+     */
+    if (wr->hack.round != 0 && wr->hack.round != r->hack_sent) {
         len += s2w_link_format_hack(&wr->hack, log->input + len, sizeof log->input - len);
+        r->hack_sent = wr->hack.round;
+    }
 
     st.has_sensors = r->send_sensors;
     if (st.has_sensors) {
@@ -313,9 +322,11 @@ int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
         valid[i] = true;
         if (!s2w_world_racing(&m->world, i) || !s2w_world_has_power(&m->world, i))
             continue; /* arrived, or out of energy: its firmware is off */
-        format_input(m, i, &log->robot[i]);
-        /* Its last ability's instructions run first (open() keeps them below the budget). */
+        /* Its last ability's instructions run first (open() keeps them within the budget). */
         log->robot[i].ticks = m->config.round_ticks - (uint64_t)m->world.robot[i].compute_due;
+        if (log->robot[i].ticks == 0)
+            continue; /* they take the whole round: its input waits for the next one */
+        format_input(m, i, &log->robot[i]);
         if (s2w_world_has_power(&m->world, i))
             which[count++] = i; /* the reading may have taken the last of it */
     }
