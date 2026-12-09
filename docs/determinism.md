@@ -3,8 +3,8 @@
 ## Claim
 
 With the same QEMU build, flash image, seed, shift, sequence of budgets and
-sequence of UART1 inputs, every report is identical: virtual time, instructions
-executed, reset count, UART1 output and console output.
+sequence of UART1 inputs, every report is identical: virtual time,
+instructions executed, reset count, UART1 output and console output.
 
 The same holds for whole matches: with the same firmware, settings and seed,
 every round's report from every robot, every battery level and the final world
@@ -39,12 +39,12 @@ NixOS), not a proof.
 
 ## The race that single test runs missed
 
-The suite passed when run once. Repeating it in parallel then failed. The cause
-was item 3 in [qemu-research.md](qemu-research.md): idle time skipped from a
-stale instruction count.
-
-`tests/stress/determinism_stress.cpp` measures the rate. Two workloads, each run
-repeatedly and compared with a first run:
+The suite passed when run once, but failed when repeated in parallel. The
+cause was problem 3 in [qemu-research.md](qemu-research.md): idle time skipped
+from a stale instruction count. `tests/stress/determinism_stress.cpp`
+measures the rate by running two workloads many times at once and comparing
+each run with a first one. A race like this is likelier on a loaded machine,
+hence the many emulators.
 
 | QEMU build | Parallel | Rounds per run | Runs that diverged |
 |---|---|---|---|
@@ -53,19 +53,15 @@ repeatedly and compared with a first run:
 | with the fix | 24 | 600 | 0 of 1200 |
 | with the fix | 12 | 2000 | 0 of 96 |
 
-A race like this is more likely on a loaded machine, which is why the tool runs
-many emulators at once.
-
 ## Robots at once
 
-`tests/stress/match_stress.cpp` plays one match many times, several matches
-at once, and compares each with a reference played with the robots in turn.
-The match is one of three: the explorer against the wall follower (9 × 9, no
-loops); with `sabotage`, two saboteurs using all four abilities (9 × 9 with
-loops); with `crowd`, eight robots in one maze, three saboteurs among
-explorers and wall followers (11 × 11 with loops).
-Each match runs one QEMU process per robot at once, so 8 two-robot matches
-at once keep 16 busy on the 8-thread test machine, and 3 crowds 24.
+`tests/stress/match_stress.cpp` plays one match many times, several at once,
+and compares each with a reference played with the robots in turn. The match
+is the explorer against the wall follower (`race`, 9 × 9, no loops), two
+saboteurs using all four abilities (`sabotage`, 9 × 9 with loops), or eight
+robots, three saboteurs among explorers and wall followers (`crowd`, 11 × 11
+with loops). Each match runs one QEMU per robot at once, so 8 two-robot
+matches keep 16 busy on the 8-thread machine, and 3 crowds 24.
 
 | Match | Seed | Matches at once | Rounds per match | Matches that differed |
 |---|---|---|---|---|
@@ -80,42 +76,39 @@ at once keep 16 busy on the 8-thread test machine, and 3 crowds 24.
 | crowd | 2 | 3 | 1,226 | 0 of 80 |
 | crowd | 7 | 2 | 2,000 (the limit) | 0 of 40 |
 
-An ability changes the next round's budget (its instructions are taken from
-it), so the sabotage runs also cover rounds of different lengths. In the last
-run a hack takes a whole round, as at today's defaults, so the saboteurs also
-skip rounds and pick up where they left off. The crowds add contested cells
-among many robots, and the hacker choosing the nearest of them.
+Abilities change the next round's budget, so the sabotage runs also cover
+rounds of different lengths, and with a whole-round hack, skipped rounds. The
+crowds add contested cells among many robots, and the hacker choosing the
+nearest of them.
 
 ## What this does not establish
 
-* Zero failures in 1200 runs still allows a failure rate of up to about 0.25% at
-  95% confidence for this kind of workload.
-* Little comparison across machines. Four QEMU binaries built on different
-  distributions with different compilers (NixOS, Fedora 45, Ubuntu 22.04,
-  Alpine) gave identical instruction counts for the boot and the plugin test,
-  and for the same `s2w-emu` input. Their full traces were not compared, and
-  all four ran on the same CPU.
-* DMA, crypto accelerators and TWAI were never exercised.
+* Zero failures in 1200 runs still allows a failure rate of up to about 0.25%
+  at 95% confidence for this kind of workload.
+* Little comparison across machines. QEMU built on four distributions with
+  different compilers (NixOS, Fedora 45, Ubuntu 22.04, Alpine) gave identical
+  instruction counts for the boot, the plugin test and the same `s2w-emu`
+  input, but their full traces were not compared, and all ran on one CPU.
+* DMA, the crypto accelerators and TWAI were never exercised.
 * The wait added before flash cache refills is a precaution; no failure was
   provoked without it.
-* Matches were stressed with two pairs of firmware. A firmware that does more
-  in each round, or reboots, has only been repeated in the ordinary tests.
+* Matches were stressed in three set-ups only: the explorer against the wall
+  follower, two saboteurs, and crowds of eight. A firmware that does more in
+  each round, or reboots, has only been repeated in the ordinary tests.
 
 ## If a divergence appears later
 
 A ranked result does not rest on a single run. A replay records, for every
 round, each robot's budget, the digest of its emulator's report
-(`s2w_round_digest()`: its UART output, instruction count and random numbers),
-what it asked for and what the world did, and the world's digest
-([replay.md](replay.md)). `s2w-tournament` plays every match a second time from
-its replay and compares every line; a match that comes out differently is void
-and is reported with the first line and value that differ, and its replay is
-kept for diagnosis ([tournament.md](tournament.md)).
+(`s2w_round_digest()`: UART output, instruction count and random numbers),
+what it asked for, what the world did, and the world's digest
+([replay.md](replay.md)). `s2w-tournament` plays every match again from its
+replay and compares every line; a match that differs is void, reported with
+the first line and value that differ, and its replay is kept
+([tournament.md](tournament.md)). This detects a divergence but does not
+repair one; running the tournament again replays the void match.
 
-This detects a divergence; it does not repair one. Running the tournament
-command again plays the void match again.
-
-If divergences persist, the next candidate is the remaining host-clock
-dependence: QEMU still splits execution slices at host-timer deadlines, and
-strict mode could stop it doing so. With exact accounting the split should not be
-visible to the guest, and no test has shown otherwise.
+If divergences persist, the next suspect is the remaining host-clock
+dependence: QEMU still splits execution slices at host-timer deadlines, which
+strict mode could stop. With exact accounting the split should not be visible
+to the guest, and no test has shown otherwise.

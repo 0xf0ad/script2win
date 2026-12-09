@@ -7,8 +7,8 @@ setting at its default, with comments:
 ./build/competition/s2w-match --config configs/default.toml --elf robot.elf
 ```
 
-Settings are applied in this order: the built-in defaults, then the file,
-then `s2w-match`'s other options (`--seed`, `--budget`, `--battery`, ...).
+The built-in defaults come first, then the file, then `s2w-match`'s other
+options (`--seed`, `--budget`, `--battery`, `--no-abilities`, ...).
 `--print-config` prints the settings in effect, as a file that loads back to
 the same settings, and stops:
 
@@ -71,36 +71,24 @@ A key left out keeps its default.
 | | `cooldown_rounds` | 100 | 1 – 1,000,000 | |
 
 The rules behind them are in [simulator.md](simulator.md) (maze, movement,
-sensors), [energy.md](energy.md) (energy and how the prices were chosen),
-[abilities.md](abilities.md) (the four abilities and their defaults) and
-[architecture.md](architecture.md) (ticks and rounds). `s2w-match
---no-abilities` switches all four off.
+sensors), [energy.md](energy.md), [abilities.md](abilities.md) and
+[architecture.md](architecture.md) (ticks and rounds).
 
-Two of the brief's example keys are named differently or missing:
-
-* `round_duration_ms` cannot be set. A round lasts
-  `instruction_budget_per_round` × 2^`icount_shift` ns: 51.2 ms at the
-  defaults. QEMU offers only powers of two per instruction, so both cannot be
-  set separately.
-* Energy prices are whole numbers in units of 1/100,000 of the brief's units,
-  so the brief's `cpu_energy_per_instruction = 0.00001` is `1` here.
+Two of the brief's example keys differ. `round_duration_ms` cannot be set: a
+round lasts `instruction_budget_per_round` × 2^`icount_shift` ns, 51.2 ms at
+the defaults, because QEMU offers only powers of two per instruction. And
+energy prices are whole numbers in units of 1/100,000 of the brief's, so its
+`cpu_energy_per_instruction = 0.00001` is `1` here.
 
 ## What is accepted
 
-The reader takes the part of TOML these settings need:
-
-* `[table]` headers, each at most once, and only the tables above;
-* `key = value` lines, each key at most once;
-* decimal whole numbers, optionally with a `+` and with `_` between digits
-  (`100_000`);
-* `true` and `false`, for `enabled` only;
-* comments from `#` to the end of a line, and blank lines;
-* LF or CRLF line ends.
-
-Everything else is refused with the file name, the line number and the
-reason. That includes unknown tables and keys (so a misspelt key is not
-silently ignored), fractions, strings, numbers for `enabled` and booleans for
-anything else, negative numbers, hex, leading zeros and values out of range.
-A file with any error changes nothing.
+The reader takes the part of TOML these settings need: `[table]` headers and
+`key = value` lines, each at most once and only those above; decimal whole
+numbers, optionally with `+` and with `_` between digits (`100_000`); `true`
+and `false` for `enabled` only; `#` comments, blank lines, and LF or CRLF line
+ends. Anything else is refused with the file name, line number and reason:
+unknown tables and keys (so a misspelt key is not silently ignored),
+fractions, strings, negative, hex or zero-padded numbers, the wrong kind of
+value, and values out of range. A file with any error changes nothing.
 
 Code: `competition/include/s2w/match/config.h`, `competition/src/config.cpp`.
