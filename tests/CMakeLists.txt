@@ -59,7 +59,8 @@ s2w_add_tests(replay_tests ${CMAKE_CURRENT_SOURCE_DIR}/replay/replay_test.cpp re
 
 add_test(NAME replay.tournament_from_end_to_end
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/replay/tournament_test.sh
-            $<TARGET_FILE:s2w-tournament> ${PROJECT_SOURCE_DIR} ${S2W_QEMU} "${S2W_BWRAP}")
+            $<TARGET_FILE:s2w-tournament> ${PROJECT_SOURCE_DIR} ${S2W_QEMU} "${S2W_BWRAP}"
+            $<TARGET_FILE:s2w-abilities>)
 set_tests_properties(replay.tournament_from_end_to_end PROPERTIES TIMEOUT 600
     SKIP_RETURN_CODE 77)
 

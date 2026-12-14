@@ -99,6 +99,11 @@ Tested on one machine with one build; not proven, and not tested across hosts
   mostly through the speaker, and the jammer's price left saboteurs with
   little energy: two saboteurs ran out in three of ten tries.
 * The hacker reports one robot, the nearest, never all of them.
+* `s2w-abilities` finds associations, not causes: robots choose when to use
+  an ability, and a robot that falls behind has more rounds to use one in.
+  Only a second tournament with the ability switched off compares like with
+  like, and its interval is approximate
+  ([ability-analysis.md](ability-analysis.md#what-a-result-means)).
 * Matches have at most eight robots (`S2W_MAX_ROBOTS`); more would need a
   bigger digit in the viewer and new colours, not new rules.
 * The saboteur example is a demonstration, not a strong player.

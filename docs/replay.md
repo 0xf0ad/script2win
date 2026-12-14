@@ -35,8 +35,9 @@ match.jsonl: differs from line 51 (round 49): robot 1's battery: recorded 964290
 
 A firmware path in the replay is taken as it is if absolute, else relative to
 the replay's folder, so a folder of replays and firmware can be moved as a
-whole; `--elf PATH`, once per robot, uses another copy. Either way its
-SHA-256 must match the recorded one, or nothing is played (exit status 2).
+whole; `--elf PATH`, once per robot in slot order and for no more robots
+than the replay has, uses another copy. Either way its SHA-256 must match
+the recorded one, or nothing is played (exit status 2).
 Status 2 also means the match could not be played at all: not a replay,
 missing firmware, or a failed emulator. Checking needs the same QEMU build,
 bootloader and partition table ([limitations.md](limitations.md)).
@@ -49,9 +50,11 @@ build/competition/s2w-replay --viewer viewer.html   # the viewer alone
 ```
 
 `--html` writes one page holding the viewer and the replay (`--out PAGE` names
-it). It opens in any browser, from disk, with nothing loaded from the network.
-`--viewer` writes the viewer alone; drop a replay on it, or choose one. A
-replay page also opens other replays dropped on it.
+it). It opens in any browser, from disk, with nothing loaded from the network,
+and shows its match straight away: it does not need the `.jsonl` file beside
+it. If the replay inside cannot be shown, the page says why rather than asking
+for a file. `--viewer` writes the viewer alone; drop a replay on it, or choose
+one. A replay page also opens other replays dropped on it.
 
 The page shows the maze, with the station and the robots moving between cells,
 each with its slot number, a nose pointing where it faces, and a trail. It
@@ -75,10 +78,11 @@ Each robot keeps its colour everywhere: up to eight, checked for contrast in
 light and dark. Eight colours cannot all be told apart with every kind of
 colour blindness, so each robot also carries its slot number, and robots with
 the same firmware are named by slot ("explorer #3"). With more than two
-robots the panels move below the maze. The maze, timeline and charts are drawn
-in whole pixels and scaled up without smoothing, titles use a pixel font with
-the real text kept for screen readers, and the page follows the browser's
-light or dark setting.
+robots the panels move below the maze. The look is a simple Aero-style glass:
+panels are translucent windows with glossy title bars on a sky-blue
+background, robots are glossy orbs with their slot numbers, and the maze,
+timeline and charts are drawn smoothly at the screen's resolution. The page
+follows the browser's light or dark setting.
 
 The viewer is `viewer/viewer.html`: one file of HTML, CSS and plain
 JavaScript, compiled into the tools (`competition/embed.cmake`), so
@@ -154,4 +158,6 @@ loop) and checking (`s2w_replay_verify()`); `json.h`, `sha256.h` and
 `viewer.h` sit beside it. The tools are `competition/tools/s2w_replay.cpp` and
 `--record` in `s2w_match.cpp`. `tests/replay/replay_test.cpp` records
 matches, plays them again, changes them line by line and checks that each
-change is found and named.
+change is found and named. It also checks that the viewer's script looks up
+only elements its page has: one missing element left every page asking for
+a replay file instead of showing what it holds.

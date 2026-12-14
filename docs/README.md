@@ -3,7 +3,7 @@
 script2win runs real ESP32-C3 firmware in a patched QEMU and lets it drive a
 robot through a maze. Every robot gets the same instruction budget each round,
 the same battery and the same prices, and the first to reach the station wins.
-The twelve documents here explain how that works, how to write a robot, how to
+The thirteen documents here explain how that works, how to write a robot, how to
 run matches and tournaments, and how far the results can be trusted. This page
 says what each one covers and where to start.
 
@@ -14,6 +14,7 @@ says what each one covers and where to start.
 | build everything and watch a match | [building](building.md), then [replay](replay.md#watching) |
 | write a robot | [firmware-sdk](firmware-sdk.md), [energy](energy.md), [abilities](abilities.md), and the rules in [simulator](simulator.md#rules) |
 | run matches and tournaments | [building](building.md), [configuration](configuration.md), [replay](replay.md), [tournament](tournament.md) |
+| tune the abilities | [abilities](abilities.md), [ability-analysis](ability-analysis.md), [configuration](configuration.md#keys) |
 | understand or change the platform | [architecture](architecture.md), [qemu-research](qemu-research.md), [simulator](simulator.md), [determinism](determinism.md), [limitations](limitations.md) |
 
 ## How the pieces fit
@@ -159,6 +160,8 @@ The four ways to hinder or find another robot.
   hammering each other both hit.
 * The saboteur against the explorer on five mazes, and what the default
   prices amount to.
+* Whether an ability is overused, in short, with a pointer to
+  [ability-analysis](ability-analysis.md).
 
 ### [Configuration](configuration.md)
 
@@ -198,6 +201,21 @@ Round robins with `s2w-tournament`.
 * Every match is played twice to check it, and one that differs is void. A
   stopped tournament resumes and ends with the same files as one played in
   one go.
+
+### [Finding an overused ability](ability-analysis.md)
+
+How to use `s2w-abilities`, which reads many replays and asks of each ability
+whether robots win clearly more often in the matches in which they use it.
+
+* What it reads: replays and tournament folders, each match once, finished
+  matches only.
+* The report's three tables, column by column, and the verdicts.
+* The fair test: a second tournament with the ability switched off, read
+  with the first. Done for the jammer: no ability is overused, and the
+  jammer costs the saboteur more than it gains.
+* The margin, what to do when it cannot tell, and what a result does not
+  show: each robot is compared with itself, which shows an association,
+  not a cause.
 
 ### [Determinism: what was tested](determinism.md)
 
@@ -255,5 +273,6 @@ most.
 | Who wins a match? | [replay](replay.md#who-wins) |
 | What is in a replay file? | [replay](replay.md#the-file) |
 | How does a tournament rank robots? | [tournament](tournament.md#the-ranking) |
+| Is an ability overused? | [ability-analysis](ability-analysis.md) |
 | Why did QEMU have to be patched? | [qemu-research](qemu-research.md), [architecture](architecture.md#why-patch-qemu) |
 | What has not been tested? | [determinism](determinism.md#what-this-does-not-establish), [limitations](limitations.md) |

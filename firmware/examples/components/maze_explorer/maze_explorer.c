@@ -53,6 +53,7 @@ bool explorer_init(Explorer *a, int cell_mm, int max_side, int patience) {
     a->patience = patience;
     a->blocked = 0;
     a->retreat_dir = -1;
+    a->stepped_dir = -1;
     a->hold = 0;
     return a->walls && a->visited && a->avoid_until && a->stamp && a->first_step && a->queue;
 }
@@ -290,6 +291,7 @@ static Movement step_aside(Explorer *a) {
     Movement m = go(a, a->retreat_dir);
 
     if (m == MOVE_FORWARD || m == MOVE_BACKWARD) {
+        a->stepped_dir = a->retreat_dir;
         a->retreat_dir = -1;
     }
     return m;
@@ -307,6 +309,7 @@ static Movement step_aside(Explorer *a) {
 Movement explorer_act(Explorer *a, const SensorData *s, const RobotStatus *st) {
     int dir;
 
+    a->stepped_dir = -1;
     if (st->at_station || st->motion != MOTION_IDLE || st->move_result == RESULT_PENDING) {
         return STOP;
     }
@@ -337,4 +340,17 @@ Movement explorer_act(Explorer *a, const SensorData *s, const RobotStatus *st) {
         return step_aside(a);
     }
     return STOP; /* wait for the robot in the way */
+}
+
+/*
+ * Forgets the movement explorer_act() just returned, which was not sent. If
+ * it was the step aside, that is returned again at the next decision, and the
+ * hold starts only after it.
+ */
+void explorer_cancel(Explorer *a) {
+    a->pending = STOP;
+    if (a->stepped_dir >= 0) {
+        a->retreat_dir = a->stepped_dir;
+        a->stepped_dir = -1;
+    }
 }

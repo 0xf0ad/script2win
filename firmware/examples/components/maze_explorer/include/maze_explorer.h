@@ -49,6 +49,7 @@ typedef struct {
     int patience;            /* rounds to avoid a robot's cell, per refusal in a row */
     int blocked;             /* refusals in a row because of a robot */
     int retreat_dir;         /* stepping aside this way (may turn first); -1 none */
+    int stepped_dir;         /* the step aside just returned, for explorer_cancel(); -1 none */
     int hold;                /* rounds to stay put after stepping aside */
 } Explorer;
 
@@ -62,9 +63,15 @@ bool explorer_use_radar(Explorer *a);
  * Decides this round's movement from readings taken at the start of the
  * round. STOP means "nothing this round". The movement returned is kept in
  * `pending` until its verdict arrives; a caller that does not send it must
- * set `pending` back to STOP.
+ * call explorer_cancel().
  */
 Movement explorer_act(Explorer *a, const SensorData *s, const RobotStatus *st);
+
+/*
+ * The movement explorer_act() just returned was not sent: forgets it. A step
+ * aside is kept, to be returned again at the next decision.
+ */
+void explorer_cancel(Explorer *a);
 
 #ifdef __cplusplus
 }

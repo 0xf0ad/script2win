@@ -221,6 +221,36 @@ S2wJsonSpan s2w_json_element(S2wJsonSpan array, size_t index) {
     return walk(array, NULL, index);
 }
 
+long s2w_json_elements(S2wJsonSpan array, S2wJsonSpan *out, size_t max) {
+    const char *p = array.text;
+    const char *end;
+    size_t n = 0;
+
+    if (p == NULL || array.len == 0 || *p != '[')
+        return -1;
+    end = p + array.len;
+    p = skip_ws(p + 1, end);
+    if (p < end && *p == ']')
+        return 0;
+    for (;;) {
+        const char *value = p;
+
+        if ((p = skip_value(p, end, 1)) == NULL)
+            return -1;
+        if (n < max) {
+            out[n].text = value;
+            out[n].len = (size_t)(p - value);
+        }
+        n++;
+        p = skip_ws(p, end);
+        if (p < end && *p == ']')
+            return (long)n;
+        if (p >= end || *p != ',')
+            return -1;
+        p = skip_ws(p + 1, end);
+    }
+}
+
 static int hex_digit(char c) {
     if (c >= '0' && c <= '9')
         return c - '0';

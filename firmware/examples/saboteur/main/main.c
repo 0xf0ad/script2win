@@ -134,8 +134,8 @@ void app_main(void) {
         }
         a = choose(&s, &st, blocked_ahead);
         if (a == ABILITY_HAMMER) {
-            /* A robot swinging the hammer cannot move: keep the move for later. */
-            explorer.pending = STOP;
+            /* A robot swinging the hammer cannot move: a step aside waits for the next round. */
+            explorer_cancel(&explorer);
             m = STOP;
         }
         if (a != ABILITY_NONE) {

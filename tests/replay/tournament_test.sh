@@ -2,16 +2,18 @@
 # s2w-tournament from end to end (docs/tournament.md): a tournament played
 # twice, with different numbers of matches at once, gives the same files; one
 # stopped part way through and resumed gives them too; and the standings come
-# out the same when ranked again from results.jsonl. Exits 77 (skipped)
+# out the same when ranked again from results.jsonl. s2w-abilities reads the
+# replays of both copies and counts each match once. Exits 77 (skipped)
 # without QEMU or the example firmware.
 #
-#   tournament_test.sh S2W-TOURNAMENT SOURCE-DIR QEMU BWRAP
+#   tournament_test.sh S2W-TOURNAMENT SOURCE-DIR QEMU BWRAP S2W-ABILITIES
 set -eu
 
 tool=$1
 src=$2
 qemu=$3
 bwrap=$4
+abilities=$5
 
 for elf in saboteur explorer wall_follower; do
     if [ ! -r "$src/firmware/examples/$elf/build/$elf.elf" ]; then
@@ -75,6 +77,16 @@ grep -q '"match":7,"seed":5,' "$dir/a/results.jsonl" || fail "results.jsonl has 
 
 play b --jobs 4
 diff -r "$dir/a" "$dir/b" || fail "the same tournament came out different"
+
+# The same matches twice over, and results.jsonl, which is no replay, left alone.
+"$abilities" "$dir/a" "$dir/b" > "$dir/abilities.txt" 2>&1 || {
+    cat "$dir/abilities.txt"
+    fail "s2w-abilities failed"
+}
+grep -q '^12 matches, and 12 read again and counted once\.$' "$dir/abilities.txt" ||
+    fail "s2w-abilities did not count each match once: $(head -n 1 "$dir/abilities.txt")"
+grep -q '^24 robots. matches, in matches of 2 robots\.$' "$dir/abilities.txt" ||
+    fail "s2w-abilities did not read two robots a match"
 
 # Stopped after five matches, with the sixth line half written.
 cp -r "$dir/a" "$dir/c"

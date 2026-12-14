@@ -48,6 +48,13 @@ S2wJsonSpan s2w_json_member(S2wJsonSpan object, const char *key);
 /* Element `index` of an array, or a span with text NULL. */
 S2wJsonSpan s2w_json_element(S2wJsonSpan array, size_t index);
 
+/*
+ * Every element of an array, in one pass: the first `max` go into `out`.
+ * Returns how many elements there are (even beyond `max`), or -1 if `array`
+ * is not an array.
+ */
+long s2w_json_elements(S2wJsonSpan array, S2wJsonSpan *out, size_t max);
+
 /* The value as a string (escapes decoded, at most size - 1 bytes). False if not a string
  * or too long. */
 bool s2w_json_get_string(S2wJsonSpan value, char *out, size_t size);

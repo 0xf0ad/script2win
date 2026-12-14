@@ -113,7 +113,9 @@ typedef struct S2wVerifyResult {
  * Plays the match in the replay at `path` again, with the firmware it names,
  * and compares every line. A firmware path in the header that is relative is
  * relative to the replay's directory; elves[i], if not NULL, replaces robot
- * i's. A firmware whose SHA-256 differs from the recorded one is refused.
+ * i's (`elves` has S2W_MAX_ROBOTS entries, or is NULL). A firmware whose
+ * SHA-256 differs from the recorded one is refused, and so is one given for
+ * a robot the replay does not have.
  *
  * Returns 0 when the match was played again, with `result` saying whether it
  * came out the same; -1, with `error` set, when it could not be (an

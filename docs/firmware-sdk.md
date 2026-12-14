@@ -206,7 +206,7 @@ R <round> <motion> <at_station> <battery> <instructions> <move_seq> <move_result
 * The `R` line comes every round and is the last line. It carries readings
   only in the round after a `SENSE`. `battery` is the charge left after paying
   for them (−1: no limit); `instructions` is how many the firmware executed in
-  the previous round (0 in round 1).
+  the previous round: 0 in round 1, and after a round an ability took whole.
 * `move_seq` and `move_result` are the last `MOVE` judged since the `HELLO`,
   repeated every round until the next (0 0 if none); the same goes for
   abilities. Results use the `ActionResult` numbers; `RESULT_PENDING` (6)

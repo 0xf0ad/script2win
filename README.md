@@ -36,6 +36,9 @@ through a maze under a fixed instruction budget.
   on several mazes in both starting slots, checks every match by playing it
   twice, ranks the robots and writes a leaderboard page linking to every
   replay. Played again, or stopped and resumed, it writes the same files.
+  `s2w-abilities` reads many replays and reports whether robots win clearly
+  more often when they use an ability
+  ([docs/ability-analysis.md](docs/ability-analysis.md)).
 
 ## Layout
 
@@ -44,7 +47,7 @@ emulator/qemu/     build script, new QEMU files, patches
 emulator/runner/   C-style C++ library and the s2w-emu tool
 simulator/         the world: mazes, robots, sensors, energy, test agents, s2w-sim
 competition/       matches: firmware in the emulator drives the world; settings, replays,
-                   tournaments; s2w-match, s2w-replay, s2w-tournament
+                   tournaments; s2w-match, s2w-replay, s2w-tournament, s2w-abilities
 viewer/            the match viewer and leaderboard page (one HTML file, built into the tools)
 configs/           match settings (default.toml)
 firmware/sdk/      the participant SDK (ESP-IDF component "robot")
@@ -68,5 +71,6 @@ docs/              research, design, determinism, limitations, building
 * [Configuration: the settings file](docs/configuration.md)
 * [Replays and the viewer](docs/replay.md)
 * [Tournaments and the leaderboard](docs/tournament.md)
+* [Finding an overused ability with s2w-abilities](docs/ability-analysis.md)
 * [Determinism: what was tested](docs/determinism.md)
 * [Limitations](docs/limitations.md)

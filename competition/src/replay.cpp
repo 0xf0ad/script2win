@@ -689,6 +689,12 @@ int s2w_replay_verify(const char *path, const S2wHost *host, const char *const *
                  count == 0 ? "no" : "too many");
         return -1;
     }
+    for (int i = count; elves != NULL && i < S2W_MAX_ROBOTS; i++)
+        if (elves[i] != NULL) {
+            snprintf(error, error_size, "%s has %d robot%s, but firmware was given for "
+                     "robot %d", path, count, count == 1 ? "" : "s", i);
+            return -1;
+        }
 
     config.robot_count = count;
     result->same = true;

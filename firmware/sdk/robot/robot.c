@@ -54,10 +54,12 @@ static bool parse_int(const char **p, int32_t *out) {
         return false;
     }
     while (*s >= '0' && *s <= '9') {
-        if (v > 214748363) {
+        int32_t d = *s++ - '0';
+
+        if (v > (INT32_MAX - d) / 10) {
             return false; /* would overflow */
         }
-        v = v * 10 + (*s++ - '0');
+        v = v * 10 + d;
     }
     *out = negative ? -v : v;
     *p = s;

@@ -31,7 +31,8 @@ static const char usage[] =
     "                   this tournament already, the matches it lacks are played\n"
     "  --config FILE    match settings (configs/default.toml); the seed is set per match\n"
     "  --seeds N        mazes each pair plays on, each in both slot orders (default 5)\n"
-    "  --first-seed S   the first maze's seed; the others follow it (default 1)\n"
+    "  --first-seed S   the first maze's seed; the others follow it, the last at most\n"
+    "                   2^63 - 1 (default 1)\n"
     "  --jobs N         matches played at once (default: half the processors)\n"
     "  --console N      bytes of each robot's console kept per round (default 2048)\n"
     "  --no-verify      do not play each match a second time to check its replay\n"
@@ -716,6 +717,12 @@ int main(int argc, char **argv) {
     }
     if (!o.sandbox)
         o.host.bwrap = NULL;
+    /* results.jsonl holds seeds as signed 64-bit numbers. */
+    if (o.first_seed > (uint64_t)INT64_MAX - (uint64_t)(o.seeds - 1)) {
+        fprintf(stderr, "s2w-tournament: the last seed, --first-seed + --seeds - 1, must be "
+                        "at most 2^63 - 1\n");
+        return 2;
+    }
     if (o.standings != NULL) {
         char error[1024];
 

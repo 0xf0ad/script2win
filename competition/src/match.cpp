@@ -324,8 +324,11 @@ int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
             continue; /* arrived, or out of energy: its firmware is off */
         /* Its last ability's instructions run first (open() keeps them within the budget). */
         log->robot[i].ticks = m->config.round_ticks - (uint64_t)m->world.robot[i].compute_due;
-        if (log->robot[i].ticks == 0)
-            continue; /* they take the whole round: its input waits for the next one */
+        if (log->robot[i].ticks == 0) {
+            /* They take the whole round: its input waits for the next one. */
+            m->robot[i].last_instructions = 0; /* the firmware executes nothing in it */
+            continue;
+        }
         format_input(m, i, &log->robot[i]);
         if (s2w_world_has_power(&m->world, i))
             which[count++] = i; /* the reading may have taken the last of it */

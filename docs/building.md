@@ -114,6 +114,13 @@ A tournament, after listing the robots' names and firmware paths in
 ./build/competition/s2w-tournament robots.txt --out results --seeds 2
 ```
 
+How the robots used each ability in it, and whether they won more when they
+did ([ability-analysis.md](ability-analysis.md)):
+
+```bash
+./build/competition/s2w-abilities results
+```
+
 The native agents, without the emulator:
 
 ```bash

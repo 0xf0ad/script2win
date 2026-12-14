@@ -26,7 +26,7 @@ build/competition/s2w-tournament robots.txt --out results/
 | `--out DIR` | | where everything goes (required) |
 | `--config FILE` | the built-in defaults | the match settings ([configuration.md](configuration.md)); the seed is set per match |
 | `--seeds N` | 5 | mazes each pair plays on |
-| `--first-seed S` | 1 | the first maze's seed; the others are S+1, S+2, ... |
+| `--first-seed S` | 1 | the first maze's seed; the others are S+1, S+2, ..., the last at most 2^63 − 1 |
 | `--jobs N` | half the processors | matches played at once |
 | `--console N` | 2048 | bytes of each robot's console kept per round in replays |
 | `--no-verify` | | do not play each match a second time to check it |
@@ -76,7 +76,9 @@ results/
 
 Replays name the firmware as `../firmware/NAME.elf`, so the folder can be
 moved or archived as a whole and every replay still checks with
-`s2w-replay --verify`. A line of `results.jsonl` (one line in the file):
+`s2w-replay --verify`. `s2w-abilities results/` reads them all to show how
+each ability was used ([ability-analysis.md](ability-analysis.md)).
+A line of `results.jsonl` (one line in the file):
 
 ```json
 {"match":1,"seed":1,"robots":["saboteur","explorer"],"rounds":297,"winner":0,

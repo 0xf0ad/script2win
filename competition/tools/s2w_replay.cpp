@@ -66,7 +66,12 @@ static int verify(const char *path, const S2wHost *host, const std::vector<const
                         "(see docs/building.md), or pass --no-sandbox.\n", error);
         return 2;
     }
-    for (size_t i = 0; i < elves->size() && i < S2W_MAX_ROBOTS; i++)
+    if (elves->size() > S2W_MAX_ROBOTS) {
+        fprintf(stderr, "s2w-replay: --elf given %zu times; a match has at most %d robots\n",
+                elves->size(), S2W_MAX_ROBOTS);
+        return 2;
+    }
+    for (size_t i = 0; i < elves->size(); i++)
         override[i] = (*elves)[i];
     if (s2w_replay_verify(path, host, override, &result, error, sizeof error) != 0) {
         fprintf(stderr, "s2w-replay: %s\n", error);

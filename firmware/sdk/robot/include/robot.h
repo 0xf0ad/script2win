@@ -113,7 +113,8 @@ typedef struct {
     ActionResult move_result;    /* of the latest robot_move() */
     ActionResult ability_result; /* of the latest robot_use_ability() */
     int32_t battery;             /* energy left at the start of this round; -1: no limit */
-    uint32_t last_instructions;  /* instructions executed in the previous round (0 in round 1) */
+    uint32_t last_instructions;  /* instructions executed in the previous round (0 in round 1,
+                                    and after a round an ability took whole) */
 } RobotStatus;
 
 /* One ability's rules. Fields that do not apply to an ability are 0. */

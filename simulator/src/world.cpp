@@ -279,14 +279,16 @@ static int32_t measure(const S2wWorld *w, int robot, int dir) {
     return mm > w->config.distance_range_mm ? S2W_NO_READING : (int32_t)mm;
 }
 
-/* Adds noise to a reading. Draws even for S2W_NO_READING, so draws stay in step. */
+/*
+ * Adds noise to a reading, kept between 0 and INT32_MAX. Draws even for
+ * S2W_NO_READING, so draws stay in step.
+ */
 static int32_t noisy(S2wRng *rng, int32_t value, int32_t amplitude) {
-    int32_t noise = s2w_rng_noise(rng, amplitude);
+    int64_t sum = (int64_t)value + s2w_rng_noise(rng, amplitude);
 
     if (value == S2W_NO_READING)
         return value;
-    value += noise;
-    return value < 0 ? 0 : value;
+    return sum < 0 ? 0 : sum > INT32_MAX ? INT32_MAX : (int32_t)sum;
 }
 
 void s2w_world_sense(S2wWorld *w, int robot, S2wSensors *s) {

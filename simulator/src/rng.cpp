@@ -58,5 +58,6 @@ uint32_t s2w_rng_below(S2wRng *rng, uint32_t n) {
 int32_t s2w_rng_noise(S2wRng *rng, int32_t amplitude) {
     if (amplitude <= 0)
         return 0;
-    return (int32_t)s2w_rng_below(rng, (uint32_t)amplitude * 2 + 1) - amplitude;
+    /* In 64 bits: a draw above 2^31 - 1 would not fit an int32 before the subtraction. */
+    return (int32_t)((int64_t)s2w_rng_below(rng, (uint32_t)amplitude * 2 + 1) - amplitude);
 }

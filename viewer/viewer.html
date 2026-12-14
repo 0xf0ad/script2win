@@ -9,31 +9,52 @@
   tools copy it into every replay page and tournament page they write, with
   the data in the s2w-data element near the end.
 
-  The look: Y2K windows with hard black edges, floating on a blurred aura,
-  and everything that is drawn is drawn in whole pixels. Titles use a pixel
-  font defined in the script (the real text stays in the page for screen
-  readers); the maze, the timeline and the charts are drawn small and scaled
-  up without smoothing.
+  The look: Aero-style glass, kept simple. Windows float on a sky-blue
+  wallpaper, each a translucent frame with a glossy title bar around a white
+  content area; buttons are glossy and light up blue. The maze, the robots
+  (glossy orbs with their slot numbers) and the charts are drawn smoothly at
+  the screen's own resolution.
 -->
 <style>
 :root {
   color-scheme: light;
-  --page: #ebe7ff;
-  --aura-1: #c4b0ff;
-  --aura-2: #93f1e4;
-  --aura-3: #ffbde4;
-  --grain: rgba(255, 255, 255, 0.5);
+  --wallpaper: linear-gradient(180deg, #1c67a0 0%, #4b9bd0 36%, #a6d6ee 72%, #d5edf8 100%);
+  --streaks: radial-gradient(120% 55% at 88% -12%, rgba(255, 255, 255, 0.5), transparent 62%),
+             radial-gradient(80% 45% at -5% 28%, rgba(255, 255, 255, 0.2), transparent 70%);
+  --page: #a6d6ee;
+  --title: #ffffff;
+  --title-shadow: 0 1px 3px rgba(0, 32, 64, 0.55);
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.66), rgba(232, 244, 252, 0.46));
+  --glass-line: rgba(16, 50, 82, 0.55);
+  --glass-light: rgba(255, 255, 255, 0.8);
+  --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0.3) 50%,
+                           rgba(255, 255, 255, 0) 51%);
+  --soft-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.12) 50%,
+                                rgba(255, 255, 255, 0) 51%);
+  --bar-glow: 0 0 8px rgba(255, 255, 255, 0.95);
+  --shadow: 0 10px 28px rgba(6, 34, 62, 0.3), 0 1px 3px rgba(6, 34, 62, 0.25);
+  --frame-line: #8aa3b8;
   --surface: #ffffff;
-  --tile: #f3f0fe;
-  --ink: #000000;
-  --ink-2: #3f3a58;
-  --grid: #d9d3ee;
-  --axis: #8a83a9;
-  --wall: #000000;
-  --edge: #000000;
-  --drop: #000000;
-  --station: #c2fbf1;
-  --hilite: #ddd1ff;
+  --tile: #f0f5f9;
+  --head: linear-gradient(180deg, #ffffff 0%, #f3f6f9 50%, #e8edf1 100%);
+  --ink: #0f1f2c;
+  --ink-2: #4a5c6b;
+  --grid: #dce5ec;
+  --axis: #8698a7;
+  --wall: #233a4f;
+  --edge: #233a4f;
+  --station: #d2f0fa;
+  --hilite: #dcedfb;
+  --accent: #2a7cc7;
+  --link: #0b5fae;
+  --button: linear-gradient(180deg, #fbfcfd 0%, #eef2f5 49%, #dde3e9 50%, #e8edf1 100%);
+  --button-hover: linear-gradient(180deg, #f0f8fe 0%, #dcf0fc 49%, #bfe2f9 50%, #d3ecfc 100%);
+  --button-line: #75879a;
+  --button-inner: rgba(255, 255, 255, 0.7);
+  --well: #e4eaf0;
+  --tip: linear-gradient(180deg, #ffffff, #e8edf3);
+  --notice: #fff5d4;
+  --notice-line: #d6b04a;
   /* Eight robot colours (validated: docs/replay.md) and the text that reads on each. */
   --robot0: #00809c;
   --robot1: #e07800;
@@ -51,38 +72,49 @@
   --on-robot5: #000000;
   --on-robot6: #ffffff;
   --on-robot7: #000000;
-  --lcd: #0e0a24;
-  --lcd-ink: #93f1e4;
-  --lcd-dim: #8aa0bd;
-  --chrome: linear-gradient(180deg, #ffffff 0%, #eeebf8 46%, #d6d1ea 54%, #f3f1fb 100%);
-  --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.18) 48%,
-                           rgba(255, 255, 255, 0) 52%, rgba(255, 255, 255, 0.1) 100%);
-  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' \
-viewBox='0 0 5 3' shape-rendering='crispEdges'%3E%3Cpath \
-d='M0 0h5v1H0zM1 1h3v1H1zM2 2h1v1H2z'/%3E%3C/svg%3E");
-  --px: 2px;
-  --body: Verdana, "DejaVu Sans", Tahoma, Geneva, sans-serif;
-  --mono: "Lucida Console", "DejaVu Sans Mono", Monaco, Consolas, monospace;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'\
+%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23233a4f' stroke-width='1.5'/%3E%3C/svg%3E");
+  --body: "Segoe UI", system-ui, -apple-system, "Noto Sans", "DejaVu Sans", sans-serif;
+  --mono: Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #110c24;
-    --aura-1: #3d1d96;
-    --aura-2: #0a5a63;
-    --aura-3: #6e1452;
-    --grain: rgba(255, 255, 255, 0.035);
-    --surface: #1b1534;
-    --tile: #221b40;
-    --ink: #ffffff;
-    --ink-2: #bdb6dc;
-    --grid: #322a5a;
-    --axis: #655c96;
-    --wall: #efeaff;
-    --edge: #efeaff;
-    --drop: #000000;
-    --station: #0f4a4c;
-    --hilite: #43348a;
+    --wallpaper: linear-gradient(180deg, #06121d 0%, #0a2840 45%, #123f5e 100%);
+    --streaks: radial-gradient(120% 55% at 88% -12%, rgba(120, 190, 255, 0.2), transparent 62%),
+               radial-gradient(80% 45% at -5% 28%, rgba(120, 190, 255, 0.08), transparent 70%);
+    --page: #0a2840;
+    --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.07));
+    --glass-line: rgba(0, 0, 0, 0.7);
+    --glass-light: rgba(255, 255, 255, 0.18);
+    --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 50%,
+                             rgba(255, 255, 255, 0) 51%);
+    --soft-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%,
+                                  rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0) 51%);
+    --bar-glow: none;
+    --shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --frame-line: #3a4d5f;
+    --surface: #17212c;
+    --tile: #1c2834;
+    --head: linear-gradient(180deg, #26323e 0%, #202b36 50%, #1b252f 100%);
+    --ink: #e6eef5;
+    --ink-2: #9db0c0;
+    --grid: #2a3846;
+    --axis: #5e7284;
+    --wall: #c7d6e3;
+    --edge: #dce7f0;
+    --station: #123f4e;
+    --hilite: #1d3a56;
+    --accent: #5aa8ea;
+    --link: #7cc0f5;
+    --button: linear-gradient(180deg, #3c4855 0%, #323d49 49%, #28323d 50%, #2e3843 100%);
+    --button-hover: linear-gradient(180deg, #3e6486 0%, #355a7c 49%, #2a4a6a 50%, #315574 100%);
+    --button-line: #0e151c;
+    --button-inner: rgba(255, 255, 255, 0.08);
+    --well: #111921;
+    --tip: linear-gradient(180deg, #26323e, #1b252f);
+    --notice: #3a3216;
+    --notice-line: #8a7230;
     --robot0: #12a8cb;
     --robot1: #e57a00;
     --robot2: #a07bf0;
@@ -95,43 +127,23 @@ d='M0 0h5v1H0zM1 1h3v1H1zM2 2h1v1H2z'/%3E%3C/svg%3E");
     --on-robot3: #000000;
     --on-robot5: #ffffff;
     --on-robot7: #ffffff;
-    --lcd: #07051a;
-    --chrome: linear-gradient(180deg, #4a4178 0%, #372f63 46%, #2a234f 54%, #3a3268 100%);
-    --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.12) 48%,
-                             rgba(255, 255, 255, 0) 52%, rgba(255, 255, 255, 0.06) 100%);
-    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' \
-viewBox='0 0 5 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23fff' \
-d='M0 0h5v1H0zM1 1h3v1H1zM2 2h1v1H2z'/%3E%3C/svg%3E");
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'\
+%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23dce7f0' stroke-width='1.5'/%3E%3C/svg%3E");
   }
 }
 * { box-sizing: border-box; }
 html { background: var(--page); color: var(--ink); }
-body { margin: 0; min-height: 100vh; font: 13px/1.5 var(--body); }
-/* The aura: three blurred glows behind everything, under a faint pixel grid. */
-body::before, body::after {
-  content: "";
-  position: fixed;
-  z-index: -1;
-  pointer-events: none;
-}
-/*body::before {
-  inset: -20vmax;
-  background:
-    radial-gradient(circle 34vmax at 28% 28%, var(--aura-1), transparent 72%),
-    radial-gradient(circle 30vmax at 78% 24%, var(--aura-2), transparent 72%),
-    radial-gradient(circle 36vmax at 58% 76%, var(--aura-3), transparent 72%);
-  filter: blur(40px);
-}*/
-body::after {
-  inset: 0;
-  background-image: linear-gradient(var(--grain) 1px, transparent 1px),
-                    linear-gradient(90deg, var(--grain) 1px, transparent 1px);
-  background-size: 8px 8px;
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 13px/1.5 var(--body);
+  background: var(--streaks), var(--wallpaper);
+  background-attachment: fixed;
 }
 h1, h2, p { margin: 0; }
-h2 { font-size: 13px; font-weight: bold; }
+h2 { font-size: 13px; font-weight: 600; }
 button, select, input { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 .hint { color: var(--ink-2); }
 .hint:empty { display: none; }
@@ -145,72 +157,91 @@ button, select, input { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
-/* Pixel text: an SVG per word, in whole pixels of --px. */
-.pxt {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  column-gap: calc(4 * var(--px));
-  row-gap: calc(3 * var(--px));
-  vertical-align: middle;
-}
-.pxt svg { display: block; fill: currentColor; }
-.pxf { font-weight: bold; font-size: calc(9 * var(--px)); line-height: 1; }
-
-/* Panels, as windows: a hard edge, a hard shadow and a chrome title bar. */
+/* Windows: a glass frame with a glossy title bar, around a white content area. */
 .panel {
   min-width: 0;
-  background: var(--surface);
-  border: 3px solid var(--edge);
-  box-shadow: 6px 6px 0 var(--drop);
+  padding: 0 6px 6px;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--glass-light), var(--shadow);
 }
 .bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  min-height: 38px;
-  padding: 8px 12px;
-  background: var(--chrome);
-  border-bottom: 3px solid var(--edge);
-  font-size: 12px;
+  min-height: 34px;
+  margin: 0 -6px;
+  padding: 6px 12px;
+  background: var(--gloss);
+  border-radius: 7px 7px 0 0;
+  text-shadow: var(--bar-glow);
+}
+.panel > .bar ~ *, .more > summary ~ * {
+  background: var(--surface);
+  border: solid var(--frame-line);
+  border-width: 0 1px;
+}
+.panel > .bar + *, .more > summary + * {
+  border-top-width: 1px;
+  border-radius: 3px 3px 0 0;
+}
+.panel > .bar ~ :last-child, .more > summary ~ :last-child {
+  border-bottom-width: 1px;
+  border-bottom-right-radius: 3px;
+  border-bottom-left-radius: 3px;
 }
 .pane { padding: 12px 14px 14px; }
-.button, .transport button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 104px;
-  min-height: 40px;
-  padding: 6px 16px;
-  border: 3px solid var(--edge);
-  background: var(--gloss), var(--hilite);
-  box-shadow: 4px 4px 0 var(--drop);
+.button, .transport button, .speed select, .tabs button {
+  min-height: 30px;
+  padding: 4px 16px;
+  color: var(--ink);
+  background: var(--button);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--button-inner);
   cursor: pointer;
 }
-.button:active, .transport button:active { transform: translate(4px, 4px); box-shadow: none; }
+.button, .transport button { display: inline-flex; align-items: center; justify-content: center; }
+.button:hover, .transport button:hover, .speed select:hover, .tabs button:hover {
+  background: var(--button-hover);
+  border-color: var(--accent);
+}
+.button:active, .transport button:active, .tabs button:active {
+  background: var(--button-hover);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
 
-/* The heading: who played whom. */
-.top { max-width: 1440px; margin: 0 auto; padding: 32px 24px 24px; }
+/* The heading, on the wallpaper: who played whom. */
+.top { max-width: 1440px; margin: 0 auto; padding: 26px 24px 20px; color: var(--title); }
 .top h1 {
-  --px: 4px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px 18px;
-  font-size: 28px;
+  gap: 10px 14px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-shadow: var(--title-shadow);
 }
 .top h1 .name {
-  padding: 8px 12px 0;
+  padding: 2px 14px 4px;
   color: var(--k);
-  background: var(--gloss), var(--c);
-  border: 3px solid var(--edge);
-  box-shadow: 5px 5px 0 var(--drop);
+  background: var(--soft-gloss), var(--c);
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 2px 6px rgba(0, 30, 60, 0.3);
+  text-shadow: none;
 }
-.top h1 .vs { --px: 2px; color: var(--ink-2); }
-.top h1.crowd { --px: 3px; gap: 12px 14px; }
-/*.top .about { margin-top: 18px; color: var(--ink-2); }*/
-.top .outcome { max-width: 75ch; margin-top: 4px; font-weight: bold; }
+.top h1 .vs { font-size: 15px; font-weight: 400; }
+.top h1.crowd { font-size: 19px; }
+.top .outcome {
+  max-width: 75ch;
+  margin-top: 6px;
+  font-weight: 600;
+  text-shadow: var(--title-shadow);
+}
 
 /* Replay page. */
 .replay {
@@ -219,7 +250,7 @@ button, select, input { font: inherit; color: inherit; }
   grid-template-rows: auto 1fr;
   grid-template-areas: "stage robots" "stage events" "transport transport" "charts charts"
                        "console console";
-  gap: 26px;
+  gap: 22px;
   max-width: 1440px;
   margin: 0 auto;
   padding: 0 24px 40px;
@@ -231,49 +262,39 @@ button, select, input { font: inherit; color: inherit; }
   grid-template-areas: "stage events" "transport transport" "robots robots" "charts charts"
                        "console console";
 }
-.stage .pane { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-#maze { display: block; image-rendering: pixelated; }
+.stage .pane { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#maze { display: block; }
 .layers { display: flex; flex-wrap: wrap; gap: 10px 24px; }
-.layers label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
-input[type="checkbox"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  background: var(--surface);
-  border: 3px solid var(--edge);
-  box-shadow: 2px 2px 0 var(--drop);
-  cursor: pointer;
-}
-input[type="checkbox"]:checked {
-  background: var(--ink);
-  box-shadow: inset 0 0 0 3px var(--surface), 2px 2px 0 var(--drop);
-}
-.robots { grid-area: robots; display: grid; gap: 26px; align-content: start; min-width: 0; }
+.layers label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
+input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.robots { grid-area: robots; display: grid; gap: 22px; align-content: start; min-width: 0; }
 .many .robots { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 .events { grid-area: events; align-self: start; }
 .many .events ol { max-height: 520px; }
-.robot-head {
-  justify-content: space-between;
-  color: var(--k);
-  background: var(--gloss), var(--c);
+.robot-head { justify-content: space-between; }
+.robot-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.robot-head span { color: var(--ink-2); }
+.orb, .events li .dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), transparent 55%),
+              var(--c);
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 50%;
 }
-.robot .state { font-weight: bold; }
+.robot .state { font-weight: 600; }
 .meter {
   position: relative;
-  height: 20px;
+  height: 16px;
   margin-top: 10px;
-  background: var(--tile);
-  border: 3px solid var(--edge);
+  overflow: hidden;
+  background: var(--well);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
 }
-.meter i { position: absolute; inset: 0 auto 0 0; background: var(--c); }
-.meter::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 10px, var(--surface) 10px 12px);
-}
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--soft-gloss), var(--c); }
 .meter-text { margin-top: 4px; color: var(--ink-2); font-size: 12px; }
 .facts {
   display: grid;
@@ -286,173 +307,170 @@ input[type="checkbox"]:checked {
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .effects { display: flex; flex-wrap: wrap; gap: 6px; }
 .effect {
-  padding: 0 6px;
+  padding: 0 8px;
   background: var(--hilite);
-  border: 2px solid var(--edge);
-  box-shadow: 2px 2px 0 var(--drop);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
 }
-.events ol { list-style: none; margin: 0; padding: 6px; max-height: 280px; overflow-y: auto; }
+.events ol { list-style: none; margin: 0; padding: 4px; max-height: 280px; overflow-y: auto; }
 .events li button {
   display: grid; grid-template-columns: 3.6em 12px minmax(0, 1fr); gap: 8px; align-items: baseline;
-  width: 100%; padding: 4px 6px; border: 0; background: none; text-align: left; cursor: pointer;
-  font-size: 12px;
+  width: 100%; padding: 3px 6px; border: 1px solid transparent; border-radius: 3px;
+  background: none; text-align: left; cursor: pointer; font-size: 12px;
 }
-.events li button:hover { background: var(--tile); }
-.events li.now button { background: var(--hilite); font-weight: bold; }
+.events li button:hover { background: var(--hilite); border-color: var(--accent); }
+.events li.now button { background: var(--hilite); font-weight: 600; }
 .events li .r { color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
-.events li .dot {
-  width: 12px;
-  height: 12px;
-  align-self: center;
-  background: var(--c);
-  border: 2px solid var(--edge);
-}
+.events li .dot { width: 12px; height: 12px; align-self: center; }
 .events li.hint { padding: 4px 6px; }
 
+/* Playback: frosted glass that stays at the bottom of the window. */
 .transport {
   grid-area: transport;
   position: sticky;
-  bottom: 14px;
+  bottom: 12px;
   z-index: 2;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 18px;
+  gap: 16px;
   align-items: center;
-  padding: 12px 16px;
+  padding: 10px 14px;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
 }
-.timeline { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.timeline canvas { display: block; width: 100%; height: 18px; image-rendering: pixelated; }
+.transport button { min-width: 84px; font-weight: 600; }
+.timeline { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 /* drawMarks() sets the height: a lane per robot. */
-/* The slider's thumb is 18px wide: drawMarks() lines the marks up with it. */
+.timeline canvas { display: block; width: 100%; height: 12px; }
+/* The slider's thumb is 14px wide: drawMarks() lines the marks up with it (THUMB). */
 #scrub {
   -webkit-appearance: none;
   appearance: none;
   display: block;
   width: 100%;
-  height: 30px;
+  height: 24px;
   margin: 0;
   background: none;
   cursor: pointer;
 }
 #scrub::-webkit-slider-runnable-track {
-  height: 16px;
-  background: var(--tile);
-  box-shadow: inset 0 0 0 3px var(--edge);
+  height: 6px;
+  background: var(--well);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 #scrub::-webkit-slider-thumb {
   -webkit-appearance: none;
   box-sizing: border-box;
-  width: 18px;
-  height: 30px;
-  margin-top: -7px;
-  background: var(--chrome);
-  border: 3px solid var(--edge);
-  box-shadow: 3px 3px 0 var(--drop);
+  width: 14px;
+  height: 22px;
+  margin-top: -9px;
+  background: var(--button);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--button-inner), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
+#scrub:hover::-webkit-slider-thumb { background: var(--button-hover); border-color: var(--accent); }
 #scrub::-moz-range-track {
-  height: 16px;
-  background: var(--tile);
-  box-shadow: inset 0 0 0 3px var(--edge);
+  height: 6px;
+  background: var(--well);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 #scrub::-moz-range-thumb {
   box-sizing: border-box;
-  width: 18px;
-  height: 30px;
-  background: var(--chrome);
-  border: 3px solid var(--edge);
-  border-radius: 0;
-  box-shadow: 3px 3px 0 var(--drop);
+  width: 14px;
+  height: 22px;
+  background: var(--button);
+  border: 1px solid var(--button-line);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--button-inner), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
+#scrub:hover::-moz-range-thumb { background: var(--button-hover); border-color: var(--accent); }
 .lcd {
-  --px: 2px;
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  min-height: 40px;
-  padding: 6px 10px;
-  color: var(--lcd-ink);
-  background: var(--lcd);
-  border: 3px solid var(--edge);
+  min-height: 30px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--frame-line);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  font-variant-numeric: tabular-nums;
 }
-.speed { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.speed { display: inline-flex; align-items: center; gap: 8px; }
 .speed select {
   -webkit-appearance: none;
   appearance: none;
-  min-height: 40px;
-  padding: 6px 32px 6px 10px;
-  color: var(--ink);
-  background: var(--arrow) right 10px center / 10px 6px no-repeat, var(--surface);
-  border: 3px solid var(--edge);
-  border-radius: 0;
-  box-shadow: 3px 3px 0 var(--drop);
-  cursor: pointer;
+  padding-right: 30px;
+  background: var(--arrow) right 10px center / 10px 6px no-repeat, var(--button);
+}
+.speed select:hover {
+  background: var(--arrow) right 10px center / 10px 6px no-repeat, var(--button-hover);
 }
 
 .charts {
   grid-area: charts;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 26px;
+  gap: 22px;
 }
 .chart { margin: 0; }
+.chart-title { font-weight: 600; }
 .legend { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
-.legend i { width: 18px; height: 4px; background: var(--c); }
+.legend i { width: 18px; height: 3px; border-radius: 2px; background: var(--c); }
 .legend i.dashed {
-  background: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 12px);
+  background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 9px);
 }
-.plot { padding: 12px 12px 10px; }
-.plot canvas {
-  display: block;
-  width: 100%;
-  height: 200px;
-  image-rendering: pixelated;
-  cursor: crosshair;
-}
+.plot { padding: 10px 10px 8px; }
+.plot canvas { display: block; width: 100%; height: 200px; cursor: crosshair; }
 
 .console { grid-area: console; }
-.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.tabs button {
-  padding: 5px 10px;
-  background: var(--surface);
-  border: 2px solid var(--edge);
-  cursor: pointer;
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; text-shadow: none; }
+.tabs button { min-height: 26px; padding: 2px 12px; }
+.tabs button[aria-selected="true"] {
+  background: var(--button-hover);
+  border-color: var(--accent);
+  font-weight: 600;
 }
-.tabs button[aria-selected="true"] { color: var(--surface); background: var(--ink); }
 .console pre {
-  margin: 0; height: 240px; overflow: auto; padding: 12px 14px;
+  margin: 0; height: 240px; overflow: auto; padding: 10px 12px;
   font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
-  color: var(--lcd-dim); background: var(--lcd);
+  color: var(--ink-2);
 }
-.console pre b { font-weight: normal; color: var(--lcd-ink); }
+.console pre b { font-weight: normal; color: var(--ink); background: var(--hilite); }
 
 .more { grid-column: 1 / -1; }
 .more summary {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--chrome);
-  font-weight: bold;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 7px 12px;
+  background: var(--gloss);
+  border-radius: 7px 7px 0 0;
+  font-weight: 600;
+  text-shadow: var(--bar-glow);
   list-style: none;
   cursor: pointer;
 }
 .more summary::-webkit-details-marker { display: none; }
 .more summary::before {
-  content: "+";
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  background: var(--surface);
-  border: 2px solid var(--edge);
-  font: bold 14px/1 var(--mono);
+  content: "";
+  border: 5px solid transparent;
+  border-right: 0;
+  border-left: 6px solid var(--ink-2);
+  transition: transform 0.15s;
 }
-.more[open] summary { border-bottom: 3px solid var(--edge); }
-.more[open] summary::before { content: "\2212"; }
+.more[open] summary::before { transform: rotate(90deg); }
 .more pre {
   margin: 0;
-  padding: 12px 14px;
+  padding: 10px 12px;
   max-height: 360px;
   overflow: auto;
   font: 12px/1.5 var(--mono);
@@ -460,40 +478,49 @@ input[type="checkbox"]:checked {
 .table-wrap { max-height: 420px; overflow: auto; }
 table { min-width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td {
-  padding: 5px 12px;
+  padding: 4px 12px;
   text-align: right;
   white-space: nowrap;
-  border-bottom: 1px solid var(--grid);
   font-variant-numeric: tabular-nums;
 }
+td, tbody th { border-bottom: 1px solid var(--grid); }
 thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--chrome);
-  border-bottom: 3px solid var(--edge);
+  color: var(--ink-2);
+  font-weight: 400;
+  background: var(--head);
+  border-bottom: 1px solid var(--frame-line);
+  border-right: 1px solid var(--grid);
 }
 tbody tr:nth-child(even) { background: var(--tile); }
+tbody tr:hover { background: var(--hilite); }
+tbody th { font-weight: 600; }
 th.l, td.l { text-align: left; }
-td.win { font-weight: bold; }
-td a { color: inherit; font-weight: bold; }
+td.win { font-weight: 700; }
+td a { color: var(--link); }
 
 .tooltip {
-  position: fixed; z-index: 10; pointer-events: none; padding: 7px 10px; font-size: 12px;
-  background: var(--surface); border: 3px solid var(--edge); box-shadow: 4px 4px 0 var(--drop);
-  font-variant-numeric: tabular-nums;
+  position: fixed; z-index: 10; pointer-events: none; padding: 5px 9px; font-size: 12px;
+  background: var(--tip); border: 1px solid var(--button-line); border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); font-variant-numeric: tabular-nums;
 }
 .tooltip .row { display: flex; gap: 8px; align-items: center; }
-.tooltip i { width: 12px; height: 12px; background: var(--c); border: 2px solid var(--edge); }
+.tooltip i {
+  width: 10px; height: 10px; background: var(--c);
+  border: 1px solid rgba(0, 0, 0, 0.4); border-radius: 50%;
+}
 
 /* Nothing to show yet. */
 .empty { display: grid; justify-items: center; padding: 8px 24px 48px; }
-.drop { width: 100%; max-width: 580px; }
+.drop { width: 100%; max-width: 520px; }
+.drop .pane { padding: 16px; }
 .drop .pane > * + * { margin-top: 12px; }
-.drop.over { outline: 3px dashed var(--edge); outline-offset: 10px; }
+.drop.over { box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
 .drop.over .pane { background: var(--hilite); }
 .pick { position: relative; }
-.pick:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+.pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pick input {
   position: absolute;
   inset: 0;
@@ -504,20 +531,20 @@ td a { color: inherit; font-weight: bold; }
 }
 .error {
   padding: 8px 10px;
-  font-weight: bold;
-  background: var(--hilite);
-  border: 3px solid var(--edge);
+  background: var(--notice);
+  border: 1px solid var(--notice-line);
+  border-radius: 3px;
 }
 
 /* Tournament page. */
 .tournament {
   display: grid;
-  gap: 26px;
+  gap: 22px;
   max-width: 1100px;
   margin: 0 auto;
   padding: 0 24px 40px;
 }
-.tournament .hint { padding: 10px 14px; }
+.tournament .hint { padding: 8px 14px; }
 .tournament .table-wrap { max-height: none; }
 
 @media (max-width: 900px) {
@@ -525,18 +552,18 @@ td a { color: inherit; font-weight: bold; }
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
     grid-template-areas: "stage" "transport" "robots" "events" "charts" "console";
-    gap: 20px;
-    padding: 0 14px 28px;
+    gap: 18px;
+    padding: 0 12px 28px;
   }
-  .robots, .charts { gap: 20px; }
+  .robots, .charts { gap: 18px; }
   .charts { grid-template-columns: minmax(0, 1fr); }
-  .transport { grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; }
-  .top { padding: 22px 14px 18px; }
-  .top h1 { --px: 3px; }
-  .tournament { gap: 20px; padding: 0 14px 28px; }
+  .transport { grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; }
+  .top { padding: 20px 12px 16px; }
+  .top h1 { font-size: 22px; }
+  .tournament { gap: 18px; padding: 0 12px 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button:active, .transport button:active { transform: none; }
+  .more summary::before { transition: none; }
 }
 </style>
 </head>
@@ -549,10 +576,10 @@ td a { color: inherit; font-weight: bold; }
 
 <main class="empty" id="empty" hidden>
   <div class="drop panel" id="drop">
-    <h2 class="bar" data-px>Open a replay</h2>
+    <h2 class="bar" id="drop-title">Open a replay</h2>
     <div class="pane">
-      <p>Drop a replay file anywhere on this page, or choose one.</p>
-      <p style="text-align: right;"><label class="pick button"><span data-px>Choose a file</span><input type="file" id="file"
+      <p id="drop-help">Drop a replay file anywhere on this page, or choose one.</p>
+      <p id="drop-pick" style="text-align: right;"><label class="pick button"><span>Choose a file</span><input type="file" id="file"
         accept=".jsonl,.json,text/plain,application/json"></label></p>
       <p class="error" id="error" role="alert" hidden></p>
     </div>
@@ -561,7 +588,7 @@ td a { color: inherit; font-weight: bold; }
 
 <main class="replay" id="replay" hidden>
   <section class="stage panel" aria-labelledby="maze-title">
-    <h2 class="bar" id="maze-title" data-px>Maze</h2>
+    <h2 class="bar" id="maze-title">Maze</h2>
     <div class="pane">
       <canvas id="maze" role="img"
         aria-label="The maze and the robots in it; the panels beside it describe each robot.">
@@ -574,7 +601,7 @@ td a { color: inherit; font-weight: bold; }
   </section>
   <div class="robots" id="robots"></div>
   <section class="events panel" aria-labelledby="events-title">
-    <h2 class="bar" id="events-title" data-px>Events</h2>
+    <h2 class="bar" id="events-title">Events</h2>
     <ol id="events"></ol>
   </section>
   <section class="transport panel" aria-label="Playback">
@@ -607,7 +634,7 @@ td a { color: inherit; font-weight: bold; }
   </section>
   <section class="console panel" aria-label="Console output">
     <div class="bar">
-      <h2 data-px>Console</h2>
+      <h2>Console</h2>
       <div class="tabs" role="tablist" id="console-tabs"></div>
     </div>
     <pre id="console" tabindex="0" role="tabpanel"></pre>
@@ -624,17 +651,17 @@ td a { color: inherit; font-weight: bold; }
 
 <main class="tournament" id="tournament" hidden>
   <section class="panel">
-    <h2 class="bar" data-px>Standings</h2>
+    <h2 class="bar">Standings</h2>
     <div class="table-wrap" id="standings"></div>
     <p class="hint" id="ranking"></p>
   </section>
   <section class="panel">
-    <h2 class="bar" data-px>Head to head</h2>
+    <h2 class="bar">Head to head</h2>
     <p class="hint">Points each row's robot took from each column's.</p>
     <div class="table-wrap" id="h2h"></div>
   </section>
   <section class="panel">
-    <h2 class="bar" data-px>Matches</h2>
+    <h2 class="bar">Matches</h2>
     <div class="table-wrap" id="matches"></div>
   </section>
   <details class="more panel">
@@ -692,7 +719,7 @@ function short(v) {
 function readColors() {
   var s = getComputedStyle(document.documentElement);
   var names = ['page', 'surface', 'tile', 'ink', 'ink-2', 'grid', 'axis', 'wall', 'edge',
-               'station'];
+               'station', 'body'];
   for (var i = 0; i < MAX_ROBOTS; i++) names.push('robot' + i, 'on-robot' + i);
   names.forEach(function (k) { colors[k] = s.getPropertyValue('--' + k).trim(); });
 }
@@ -702,229 +729,61 @@ function robotVar(i) { return 'var(--robot' + i + ')'; }
 /* The CSS for a robot's colour, --c, and the text that reads on it, --k. */
 function robotStyle(i) { return '--c:var(--robot' + i + ');--k:var(--on-robot' + i + ')'; }
 
-/* ---- the pixel font ------------------------------------------------------- */
+/* ---- text and drawing ----------------------------------------------------- */
 
-/*
- * A 5 by 7 font drawn for this viewer. Each glyph is its rows from the top,
- * '#' for a pixel; rows 7 and 8 hang below the baseline. A glyph is as wide
- * as its rows; letters are set a pixel apart and words four.
- */
-var FONT = [
-  'A .###. #...# #...# ##### #...# #...# #...#', 'B ####. #...# #...# ####. #...# #...# ####.',
-  'C .###. #...# #.... #.... #.... #...# .###.', 'D ####. #...# #...# #...# #...# #...# ####.',
-  'E ##### #.... #.... ####. #.... #.... #####', 'F ##### #.... #.... ####. #.... #.... #....',
-  'G .###. #...# #.... #.### #...# #...# .####', 'H #...# #...# #...# ##### #...# #...# #...#',
-  'I ### .#. .#. .#. .#. .#. ###', 'J ..### ...#. ...#. ...#. ...#. #..#. .##..',
-  'K #...# #..#. #.#.. ##... #.#.. #..#. #...#', 'L #.... #.... #.... #.... #.... #.... #####',
-  'M #...# ##.## #.#.# #.#.# #...# #...# #...#', 'N #...# #...# ##..# #.#.# #..## #...# #...#',
-  'O .###. #...# #...# #...# #...# #...# .###.', 'P ####. #...# #...# ####. #.... #.... #....',
-  'Q .###. #...# #...# #...# #.#.# #..#. .##.#', 'R ####. #...# #...# ####. #.#.. #..#. #...#',
-  'S .#### #.... #.... .###. ....# ....# ####.', 'T ##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
-  'U #...# #...# #...# #...# #...# #...# .###.', 'V #...# #...# #...# #...# #...# .#.#. ..#..',
-  'W #...# #...# #...# #.#.# #.#.# #.#.# .#.#.', 'X #...# #...# .#.#. ..#.. .#.#. #...# #...#',
-  'Y #...# #...# .#.#. ..#.. ..#.. ..#.. ..#..', 'Z ##### ....# ...#. ..#.. .#... #.... #####',
-  'a .... .... .##. ...# .### #..# .###', 'b #... #... ###. #..# #..# #..# ###.',
-  'c .... .... .### #... #... #... .###', 'd ...# ...# .### #..# #..# #..# .###',
-  'e .... .... .##. #..# #### #... .###', 'f .## #.. ### #.. #.. #.. #..',
-  'g .... .... .### #..# #..# #..# .### ...# .##.', 'h #... #... ###. #..# #..# #..# #..#',
-  'i # . # # # # #', 'j .# .. .# .# .# .# .# .# #.', 'k #... #... #..# #.#. ##.. #.#. #..#',
-  'l #. #. #. #. #. #. .#', 'm ..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#',
-  'n .... .... ###. #..# #..# #..# #..#', 'o .... .... .##. #..# #..# #..# .##.',
-  'p .... .... ###. #..# #..# #..# ###. #... #...',
-  'q .... .... .### #..# #..# #..# .### ...# ...#',
-  'r .... .... #.## ##.. #... #... #...', 's .... .... .### #... .##. ...# ###.',
-  't .#. .#. ### .#. .#. .#. ..#', 'u .... .... #..# #..# #..# #..# .###',
-  'v ..... ..... #...# #...# #...# .#.#. ..#..', 'w ..... ..... #...# #...# #.#.# #.#.# .#.#.',
-  'x .... .... #..# #..# .##. #..# #..#', 'y .... .... #..# #..# #..# #..# .### ...# .##.',
-  'z .... .... #### ...# .##. #... ####',
-  '0 .###. #...# #..## #.#.# ##..# #...# .###.', '1 ..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.',
-  '2 .###. #...# ....# ...#. ..#.. .#... #####', '3 ##### ...#. ..#.. ...#. ....# #...# .###.',
-  '4 ...#. ..##. .#.#. #..#. ##### ...#. ...#.', '5 ##### #.... ####. ....# ....# #...# .###.',
-  '6 ..##. .#... #.... ####. #...# #...# .###.', '7 ##### ....# ...#. ..#.. .#... .#... .#...',
-  '8 .###. #...# #...# .###. #...# #...# .###.', '9 .###. #...# #...# .#### ....# ...#. .##..',
-  '. . . . . . . #', ', .. .. .. .. .. .# .# #.', ': . . # . . . #', '; .. .. .# .. .. .. .# #.',
-  '- ... ... ... ### ... ... ...', '_ .... .... .... .... .... .... .... ####',
-  '\' # # . . . . .', '" #.# #.# ... ... ... ... ...', '( .# #. #. #. #. #. .#',
-  ') #. .# .# .# .# .# #.', '[ ## #. #. #. #. #. ##', '] ## .# .# .# .# .# ##',
-  '/ ....# ....# ...#. ..#.. .#... #.... #....', '! # # # # # . #',
-  '? .###. #...# ....# ...#. ..#.. ..... ..#..', '& .##.. #..#. #.#.. .#... #.#.# #..#. .##.#',
-  '+ ..... ..#.. ..#.. ##### ..#.. ..#.. .....', '# .#.#. .#.#. ##### .#.#. ##### .#.#. .#.#.',
-  '% ##... ##..# ...#. ..#.. .#... #..## ...##', '= ..... ..... ##### ..... ##### ..... .....',
-  '< ...# ..#. .#.. #... .#.. ..#. ...#', '> #... .#.. ..#. ...# ..#. .#.. #...',
-  '* ..... #.#.# .###. ##### .###. #.#.# .....'
-];
-var GLYPHS = {' ': {w: 3, rows: []}};
-FONT.forEach(function (s) {
-  var rows = s.slice(2).split(' ');
-  GLYPHS[s.charAt(0)] = {w: rows[0].length, rows: rows};
-});
+function setText(el, text) { el.textContent = text; }
 
-/* 3 by 5 digits for the robots' numbers on the maze. */
-var DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001011001111',
-              '101101111001001', '111100111001111', '111100111101111', '111001001010010',
-              '111101111101111', '111101111001111'];
-
-function fits(text) {
-  for (var k = 0; k < text.length; k++)
-    if (!GLYPHS[text.charAt(k)]) return false;
-  return /\S/.test(text);
-}
-
-/* One word as an SVG: a rectangle per run of pixels in a row. */
-function wordSvg(word, tall) {
-  var d = [], x = 0, h = tall ? 9 : 7;
-
-  for (var k = 0; k < word.length; k++) {
-    var g = GLYPHS[word.charAt(k)];
-    if (g.rows.length > 7) h = 9;
-    for (var y = 0; y < g.rows.length; y++) {
-      var row = g.rows[y], run = -1;
-      for (var c = 0; c <= row.length; c++) {
-        if (c < row.length && row.charAt(c) === '#') {
-          if (run < 0) run = c;
-        } else if (run >= 0) {
-          d.push('M' + (x + run) + ' ' + y + 'h' + (c - run) + 'v1h' + (run - c) + 'z');
-          run = -1;
-        }
-      }
-    }
-    x += g.w + 1;
-  }
-  x = Math.max(1, x - 1);
-  return '<svg viewBox="0 0 ' + x + ' ' + h + '" style="width:calc(' + x + ' * var(--px));' +
-         'height:calc(' + h + ' * var(--px))" shape-rendering="crispEdges" focusable="false">' +
-         '<path d="' + d.join('') + '"/></svg>';
+/* Width of text in the page's font at px pixels. */
+function textWidth(text, px) {
+  var ctx = textWidth.ctx || (textWidth.ctx = document.createElement('canvas').getContext('2d'));
+  ctx.font = px + 'px ' + colors.body;
+  return ctx.measureText(text).width;
 }
 
 /*
- * Text in the pixel font, the real text beside it for screen readers. Text
- * the font has no glyphs for stays plain. `tall` keeps room below the
- * baseline in every word, so that boxes around different words line up.
+ * Sizes a canvas to w by h CSS pixels at the screen's resolution, so that it
+ * stays sharp, and returns its context, drawing in CSS pixels.
  */
-function pixelHtml(text, tall) {
-  text = String(text);
-  if (!fits(text)) return '<span class="pxf">' + esc(text) + '</span>';
-  return '<span class="pxt" aria-hidden="true">' + text.split(' ').filter(Boolean)
-    .map(function (w) { return wordSvg(w, tall); }).join('') + '</span><span class="sr">' +
-    esc(text) + '</span>';
-}
-
-function setPx(el, text) { el.innerHTML = pixelHtml(text); }
-
-/* Width in pixels of text in the pixel font, on one line. */
-function textWidth(text) {
-  var w = 0;
-  for (var k = 0; k < text.length; k++) w += (GLYPHS[text.charAt(k)] || GLYPHS[' ']).w + 1;
-  return Math.max(0, w - 1);
-}
-
-/* Text in the pixel font on a canvas: its top at y, and x its left end, right end or middle. */
-function canvasText(ctx, text, x, y, align) {
-  var w = textWidth(text);
-  x = align === 'right' ? x - w + 1 : align === 'center' ? x - (w >> 1) : x;
-  x = Math.max(0, Math.min(ctx.canvas.width - w, x));
-  for (var k = 0; k < text.length; k++) {
-    var g = GLYPHS[text.charAt(k)] || GLYPHS[' '];
-    for (var r = 0; r < g.rows.length; r++)
-      for (var c = 0; c < g.w; c++)
-        if (g.rows[r].charAt(c) === '#') ctx.fillRect(x + c, y + r, 1, 1);
-    x += g.w + 1;
+function sized(canvas, w, h) {
+  var d = window.devicePixelRatio || 1, pw = Math.round(w * d), ph = Math.round(h * d);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
   }
+  var ctx = canvas.getContext('2d');
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return ctx;
 }
 
-/* ---- drawing in pixels ---------------------------------------------------- */
-
-/*
- * The canvases are drawn in whole pixels, small, and CSS scales them up
- * without smoothing. Shapes fade by dithering rather than transparency:
- * level 0 sets every pixel, 1 every other, 2 one in four, 3 one in sixteen.
- */
-function shown(x, y, level) {
-  if (!level) return true;
-  if (level === 1) return ((x + y) & 1) === 0;
-  if (level === 2) return ((x | y) & 1) === 0;
-  return ((x | y) & 3) === 0;
+/* A line in the stroke colour; dash, if given, is the canvas's dash pattern. */
+function line(ctx, x0, y0, x1, y1, width, dash) {
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
-function dot(ctx, x, y, level) {
-  if (shown(x, y, level)) ctx.fillRect(x, y, 1, 1);
+/* A circle's outline in the stroke colour, dashed like line(). */
+function ring(ctx, x, y, r, width, dash) {
+  if (r <= 0) return;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
-/* A line, Bresenham's way; with dash > 0, dashes and gaps of that many pixels. */
-function line(ctx, x0, y0, x1, y1, dash, level) {
-  x0 = Math.round(x0);
-  y0 = Math.round(y0);
-  x1 = Math.round(x1);
-  y1 = Math.round(y1);
-  var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
-  var sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
-
-  for (var k = 0; ; k++) {
-    if (!dash || Math.floor(k / dash) % 2 === 0) dot(ctx, x0, y0, level);
-    if (x0 === x1 && y0 === y1) return;
-    var e2 = 2 * err;
-    if (e2 >= dy) { err += dy; x0 += sx; }
-    if (e2 <= dx) { err += dx; y0 += sy; }
-  }
+/* A filled disc in the fill colour. */
+function disc(ctx, x, y, r) {
+  if (r <= 0) return;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, 2 * Math.PI);
+  ctx.fill();
 }
-
-/* A circle's outline, the midpoint way, dashed like line(). */
-function ring(ctx, x0, y0, r, dash, level) {
-  var x = Math.round(r), y = 0, err = 1 - x;
-
-  if (x <= 0) { dot(ctx, x0, y0, level); return; }
-  for (var k = 0; x >= y; k++) {
-    if (!dash || Math.floor(k / dash) % 2 === 0) {
-      dot(ctx, x0 + x, y0 + y, level);
-      dot(ctx, x0 - x, y0 + y, level);
-      dot(ctx, x0 + x, y0 - y, level);
-      dot(ctx, x0 - x, y0 - y, level);
-      dot(ctx, x0 + y, y0 + x, level);
-      dot(ctx, x0 - y, y0 + x, level);
-      dot(ctx, x0 + y, y0 - x, level);
-      dot(ctx, x0 - y, y0 - x, level);
-    }
-    y++;
-    if (err < 0) {
-      err += 2 * y + 1;
-    } else {
-      x--;
-      err += 2 * (y - x) + 1;
-    }
-  }
-}
-
-/* A filled disc. */
-function disc(ctx, x0, y0, r, level) {
-  for (var y = -r; y <= r; y++) {
-    var w = Math.floor(Math.sqrt((r + 0.5) * (r + 0.5) - y * y));
-    if (!level) ctx.fillRect(x0 - w, y0 + y, 2 * w + 1, 1);
-    else for (var x = -w; x <= w; x++) dot(ctx, x0 + x, y0 + y, level);
-  }
-}
-
-/* A filled triangle: the pixels whose centres are inside it. */
-function triangle(ctx, ax, ay, bx, by, qx, qy) {
-  var area = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax), s = area > 0 ? 1 : -1;
-  var x0 = Math.floor(Math.min(ax, bx, qx)), x1 = Math.ceil(Math.max(ax, bx, qx));
-  var y0 = Math.floor(Math.min(ay, by, qy)), y1 = Math.ceil(Math.max(ay, by, qy));
-
-  if (area === 0) return;
-  for (var y = y0; y <= y1; y++)
-    for (var x = x0; x <= x1; x++)
-      if (s * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) >= 0 &&
-          s * ((qx - bx) * (y - by) - (qy - by) * (x - bx)) >= 0 &&
-          s * ((ax - qx) * (y - qy) - (ay - qy) * (x - qx)) >= 0)
-        ctx.fillRect(x, y, 1, 1);
-}
-
-function digit(ctx, n, x, y) {
-  for (var k = 0; k < 15; k++)
-    if (DIGITS[n].charAt(k) === '1') ctx.fillRect(x + k % 3, y + Math.floor(k / 3), 1, 1);
-}
-
-/* How far a spreading ring has faded, f from 0 to 1, as a dithering level. */
-function fade(f) { return f < 0.34 ? 0 : f < 0.67 ? 1 : 2; }
 
 /* Console text is stored a byte per character (the writer escapes every byte
  * from 0x80 as \u00XX); decode it as UTF-8. */
@@ -932,6 +791,14 @@ function bytesToText(s) {
   var b = new Uint8Array(s.length);
   for (var k = 0; k < s.length; k++) b[k] = s.charCodeAt(k) & 255;
   return new TextDecoder('utf-8').decode(b).replace(/\r/g, '');
+}
+
+/* Moves byte offset k in s back to the start of the UTF-8 character it falls inside,
+ * so a character split across two rounds' output is shown whole, in the later round. */
+function charStart(s, k) {
+  var j = k;
+  while (j > 0 && j < s.length && k - j < 3 && (s.charCodeAt(j) & 0xc0) === 0x80) j--;
+  return j < k && (s.charCodeAt(j) & 0xc0) === 0xc0 ? j : k;
 }
 
 /* ---- reading a replay ---------------------------------------------------- */
@@ -1164,13 +1031,12 @@ function crowdOutcome(m) {
 function showHeading(m) {
   var h = m.header, parts = [], names = [];
   for (var i = 0; i < m.n; i++) {
-    parts.push('<span class="name" style="' + robotStyle(i) + '">' + pixelHtml(name(i), true) +
-               '</span>');
+    parts.push('<span class="name" style="' + robotStyle(i) + '">' + esc(name(i)) + '</span>');
     names.push(name(i));
   }
   $('heading').className = m.n > 3 ? 'crowd' : '';
   $('heading').innerHTML = m.n === 2
-    ? parts.join('<span class="vs">' + pixelHtml(' against ') + '</span>')
+    ? parts.join('<span class="vs">against</span>')
     : parts.join('<span class="sr">, </span>');
   //$('about').textContent = 'Seed ' + h.seed + '. ' + (m.n > 2 ? num(m.n) + ' robots in a ' : 'A ') +
   //                         m.W + ' by ' + m.H + ' maze, played for ' +
@@ -1182,8 +1048,8 @@ function showHeading(m) {
 /* ---- the maze ------------------------------------------------------------- */
 
 /*
- * Geometry: the maze is drawn C pixels to a cell, walls T pixels thick, then
- * shown k screen pixels to each of its own. Robots have radius R.
+ * Geometry, in CSS pixels: the maze is drawn C to a cell, walls T thick, with
+ * a margin of pad round it. Robots have radius R.
  */
 var G = null;
 
@@ -1191,32 +1057,24 @@ function layout() {
   var canvas = $('maze');
   var availW = canvas.parentElement.clientWidth - 28;   /* less the pane's padding */
   var availH = Math.max(240, Math.min(window.innerHeight * 0.66, 820));
-  var s = Math.max(8, Math.floor(Math.min(availW / (M.W + 1), availH / (M.H + 1))));
-  var k = Math.max(1, Math.round(s / 12)), C;
+  var C = Math.max(10, Math.floor(Math.min(availW / (M.W + 0.6), availH / (M.H + 0.6))));
 
-  /* About 12 pixels to a cell, each as large as the room allows. */
-  C = Math.floor(s / k);
-  if (C < 8 && k > 1) C = Math.floor(s / --k);
-  G = {C: C, k: k, T: C >= 16 ? 2 : 1, pad: Math.max(2, Math.round(C / 3))};
-  G.R = Math.max(2, Math.floor((C - G.T) * 0.3));
-  G.w = M.W * C + G.T + 2 * G.pad;
-  G.h = M.H * C + G.T + 2 * G.pad;
-  canvas.width = G.w;
-  canvas.height = G.h;
-  canvas.style.width = G.w * k + 'px';
-  canvas.style.height = G.h * k + 'px';
+  G = {C: C, T: Math.max(1.5, Math.round(C * 0.16) / 2), pad: Math.max(4, Math.round(C * 0.3))};
+  G.R = Math.max(3, C * 0.3);
+  G.w = M.W * C + 2 * G.pad;
+  G.h = M.H * C + 2 * G.pad;
+  canvas.style.width = G.w + 'px';
+  canvas.style.height = G.h + 'px';
   G.walls = document.createElement('canvas');
-  G.walls.width = G.w;
-  G.walls.height = G.h;
-  drawWalls(G.walls.getContext('2d'));
+  drawWalls(sized(G.walls, G.w, G.h));
 }
 
-/* The pixel at the middle of cell (x, y); fractions for robots between cells. */
-function cx(x) { return Math.round(G.pad + x * G.C + (G.C + G.T - 1) / 2); }
-function cy(y) { return Math.round(G.pad + y * G.C + (G.C + G.T - 1) / 2); }
+/* The middle of cell (x, y); fractions for robots between cells. */
+function cx(x) { return G.pad + (x + 0.5) * G.C; }
+function cy(y) { return G.pad + (y + 0.5) * G.C; }
 
 function drawWalls(ctx) {
-  var C = G.C, T = G.T, p = G.pad, x, y;
+  var C = G.C, p = G.pad, x, y;
 
   ctx.fillStyle = colors.surface;
   ctx.fillRect(0, 0, G.w, G.h);
@@ -1224,80 +1082,109 @@ function drawWalls(ctx) {
   ctx.fillStyle = colors.tile;
   for (y = 0; y < M.H; y++)
     for (x = 0; x < M.W; x++)
-      if ((x + y) & 1) ctx.fillRect(p + x * C, p + y * C, C + T, C + T);
+      if ((x + y) & 1) ctx.fillRect(p + x * C, p + y * C, C, C);
   ctx.fillStyle = colors.station;
-  ctx.fillRect(p + M.station[0] * C, p + M.station[1] * C, C + T, C + T);
-  ctx.fillStyle = colors.wall;
+  ctx.fillRect(p + M.station[0] * C, p + M.station[1] * C, C, C);
+  ctx.strokeStyle = colors.wall;
+  ctx.lineWidth = G.T;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
   for (y = 0; y < M.H; y++)
     for (x = 0; x < M.W; x++) {
       var b = M.walls[y * M.W + x], x0 = p + x * C, y0 = p + y * C;
-      if (b & 1) ctx.fillRect(x0, y0, C + T, T);
-      if (b & 2) ctx.fillRect(x0 + C, y0, T, C + T);
-      if (b & 4) ctx.fillRect(x0, y0 + C, C + T, T);
-      if (b & 8) ctx.fillRect(x0, y0, T, C + T);
+      if (b & 1) { ctx.moveTo(x0, y0); ctx.lineTo(x0 + C, y0); }
+      if (b & 2) { ctx.moveTo(x0 + C, y0); ctx.lineTo(x0 + C, y0 + C); }
+      if (b & 4) { ctx.moveTo(x0, y0 + C); ctx.lineTo(x0 + C, y0 + C); }
+      if (b & 8) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 + C); }
     }
+  ctx.stroke();
 }
 
 function reduceMotion() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
 function drawStation(ctx, now) {
-  var x = cx(M.station[0]), y = cy(M.station[1]), C = G.C, r = Math.max(2, Math.round(C * 0.2));
+  var x = cx(M.station[0]), y = cy(M.station[1]), C = G.C, r = Math.max(3, C * 0.2);
   var phase = view.playing && !reduceMotion() ? (now / 1600) % 1 : 0.35;
 
   /* The station broadcasts: rings that spread out from it and fade. */
-  ctx.fillStyle = colors['ink-2'];
+  ctx.strokeStyle = colors['ink-2'];
   for (var k = 0; k < 3; k++) {
     var f = (k + phase) / 3;
-    ring(ctx, x, y, C * (0.35 + f * 1.6), 0, fade(f));
+    ctx.globalAlpha = 0.9 * (1 - f);
+    ring(ctx, x, y, C * (0.35 + f * 1.6), 1.5);
   }
+  ctx.globalAlpha = 1;
   /* The station: a diamond. */
   ctx.fillStyle = colors.ink;
-  for (var d = -r; d <= r; d++) {
-    var w = r - Math.abs(d);
-    ctx.fillRect(x - w, y + d, 2 * w + 1, 1);
-  }
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r, y);
+  ctx.closePath();
+  ctx.fill();
 }
+
+function trailWidth() { return Math.max(1.5, G.C * 0.05); }
 
 /*
  * How far robot i's trail is drawn off the cells' middles, so that trails
- * along the same corridor stay apart: -1, 1, -2, 2 ... pixels, within the cell.
+ * along the same corridor stay apart: half a trail and a gap each way, then more.
  */
 function trailOffset(i) {
-  var room = Math.max(1, Math.floor((G.C - G.T - 1) / 2) - 1);
-  return M.n < 2 ? 0 : (i % 2 ? 1 : -1) * Math.min(room, 1 + (i >> 1));
+  var step = trailWidth() + 1;
+  return M.n < 2 ? 0 : (i % 2 ? 1 : -1) * Math.min(G.C * 0.3, step * (0.5 + (i >> 1)));
 }
 
 function drawTrail(ctx, i, t) {
   var p = M.pos[i], off = trailOffset(i);
   var upto = Math.min(M.last, Math.floor(t)), here = poseAt(i, t);
-  var x = cx(p[0]) + off, y = cy(p[1]) + off;
 
-  ctx.fillStyle = robotColor(i);
+  ctx.strokeStyle = robotColor(i);
+  ctx.lineWidth = trailWidth();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(cx(p[0]) + off, cy(p[1]) + off);
   for (var r = 1; r <= upto; r++)
-    if (p[r * 3] !== p[r * 3 - 3] || p[r * 3 + 1] !== p[r * 3 - 2]) {
-      var nx = cx(p[r * 3]) + off, ny = cy(p[r * 3 + 1]) + off;
-      line(ctx, x, y, nx, ny, 0, 0);
-      x = nx;
-      y = ny;
-    }
-  line(ctx, x, y, cx(here.x) + off, cy(here.y) + off, 0, 0);
+    if (p[r * 3] !== p[r * 3 - 3] || p[r * 3 + 1] !== p[r * 3 - 2])
+      ctx.lineTo(cx(p[r * 3]) + off, cy(p[r * 3 + 1]) + off);
+  ctx.lineTo(cx(here.x) + off, cy(here.y) + off);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 function drawRobot(ctx, i, x, y, angle) {
   var R = G.R, th = angle * Math.PI / 2, ux = Math.sin(th), uy = -Math.cos(th);
-  var tip = R + 3.5, back = R * 0.2, side = R * 1.4;
+  var tip = R * 1.6, back = R * 0.2, side = R * 1.05;
 
-  /* A nose for the heading, then the body, both edged; the slot number on it. */
+  /* A nose for the heading, under the body. */
   ctx.fillStyle = colors.edge;
-  triangle(ctx, x + ux * tip, y + uy * tip,
-           x + ux * back - uy * side, y + uy * back + ux * side,
-           x + ux * back + uy * side, y + uy * back - ux * side);
-  disc(ctx, x, y, R + 1, 0);
+  ctx.beginPath();
+  ctx.moveTo(x + ux * tip, y + uy * tip);
+  ctx.lineTo(x + ux * back - uy * side, y + uy * back + ux * side);
+  ctx.lineTo(x + ux * back + uy * side, y + uy * back - ux * side);
+  ctx.closePath();
+  ctx.fill();
+  /* The body: a glossy orb, edged, with the slot number on it. */
   ctx.fillStyle = robotColor(i);
-  disc(ctx, x, y, R, 0);
-  if (R >= 3 && i < 10) {
+  disc(ctx, x, y, R);
+  var gloss = ctx.createLinearGradient(0, y - R, 0, y);
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
+  ctx.fillStyle = gloss;
+  ctx.beginPath();
+  ctx.ellipse(x, y - R * 0.42, R * 0.72, R * 0.48, 0, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.strokeStyle = colors.edge;
+  ring(ctx, x, y, R, 1);
+  if (R >= 6) {
     ctx.fillStyle = colors['on-robot' + i];
-    digit(ctx, i, x - 1, y - 2);
+    ctx.font = '600 ' + Math.round(R * 1.15) + 'px ' + colors.body;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i), x, y + R * 0.06);
   }
 }
 
@@ -1318,22 +1205,24 @@ function drawEffects(ctx, r, phase, now, at) {
     /* Continuing effects. */
     if (v('jam_from') > 0 && v('jam_from') <= r && r <= v('jam_until')) {
       var pulse = view.playing && !reduceMotion() ? (now / 900) % 1 : 0.5;
-      ctx.fillStyle = c;
+      ctx.strokeStyle = c;
       for (k = 0; k < 3; k++) {
         var f = (k + pulse) / 3;
-        ring(ctx, x, y, R + 3 + f * C * 1.1, 0, fade(f));
+        ctx.globalAlpha = 1 - 0.85 * f;
+        ring(ctx, x, y, R + 3 + f * C * 1.1, 2);
       }
+      ctx.globalAlpha = 1;
     }
     if (v('disrupted_until') >= r && v('disrupted_until') > 0) {
       ctx.fillStyle = colors['ink-2'];
       for (k = 0; k < 14; k++) {
         var ang = scatter(r + i * 7, k) * Math.PI * 2, d = R + 2 + C * 0.25 * scatter(r, k + 50);
-        ctx.fillRect(Math.round(x + Math.cos(ang) * d), Math.round(y + Math.sin(ang) * d), 1, 1);
+        disc(ctx, x + Math.cos(ang) * d, y + Math.sin(ang) * d, 1.2);
       }
     }
     if (v('slowed_until') >= r && v('slowed_until') > 0) {
-      ctx.fillStyle = colors.ink;
-      ring(ctx, x, y, R + 3, 1, 0);
+      ctx.strokeStyle = colors.ink;
+      ring(ctx, x, y, R + 3, 1.5, [3, 3]);
     }
 
     /* What was used in this round. */
@@ -1341,17 +1230,22 @@ function drawEffects(ctx, r, phase, now, at) {
       var reach = h.abilities[0].range_mm / M.cellMm * C;
       var grow = 1 - Math.pow(1 - Math.min(1, phase * 1.6), 2);
       ctx.fillStyle = c;
-      disc(ctx, x, y, Math.max(1, Math.round(reach * grow)), 3);
-      ring(ctx, x, y, Math.max(1, reach * grow), 0, phase < 0.6 ? 0 : 1);
+      ctx.strokeStyle = c;
+      ctx.globalAlpha = 0.14;
+      disc(ctx, x, y, reach * grow);
+      ctx.globalAlpha = phase < 0.6 ? 1 : 0.5;
+      ring(ctx, x, y, Math.max(1, reach * grow), 2);
+      ctx.globalAlpha = 1;
     }
     if (a === HAMMER && res === OK) {
       var dir = Math.round(M.pos[i][r * 3 + 2]) & 3;
-      var hx = x + DX[dir] * Math.round(C * 0.55), hy = y + DY[dir] * Math.round(C * 0.55);
+      var hx = x + DX[dir] * C * 0.55, hy = y + DY[dir] * C * 0.55;
       var len = C * (0.2 + 0.15 * phase);
-      ctx.fillStyle = colors.ink;
+      ctx.strokeStyle = colors.ink;
+      ctx.lineCap = 'round';
       for (k = 0; k < 8; k++) {
         var ex = Math.cos(k * Math.PI / 4), ey = Math.sin(k * Math.PI / 4);
-        line(ctx, hx + ex * C * 0.1, hy + ey * C * 0.1, hx + ex * len, hy + ey * len, 0, 0);
+        line(ctx, hx + ex * C * 0.1, hy + ey * C * 0.1, hx + ex * len, hy + ey * len, 2);
       }
     }
     if (a === HACKER && res === OK && v('hack_round') === r && v('hack_found')) {
@@ -1359,13 +1253,13 @@ function drawEffects(ctx, r, phase, now, at) {
       var px0 = M.rounds[r].robots[i][M.C.x], py0 = M.rounds[r].robots[i][M.C.y];
       var tx = cx(px0 + DX[hd] * v('hack_ahead') + DX[rd] * v('hack_right'));
       var ty = cy(py0 + DY[hd] * v('hack_ahead') + DY[rd] * v('hack_right'));
-      var half = Math.round(C * 0.36);
-      ctx.fillStyle = c;
-      line(ctx, x, y, tx, ty, 2, phase < 0.6 ? 0 : 1);
-      ctx.fillRect(tx - half, ty - half, 2 * half + 1, 1);
-      ctx.fillRect(tx - half, ty + half, 2 * half + 1, 1);
-      ctx.fillRect(tx - half, ty - half, 1, 2 * half + 1);
-      ctx.fillRect(tx + half, ty - half, 1, 2 * half + 1);
+      var half = C * 0.36;
+      ctx.strokeStyle = c;
+      ctx.globalAlpha = phase < 0.6 ? 1 : 0.5;
+      line(ctx, x, y, tx, ty, 1.5, [4, 4]);
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tx - half, ty - half, 2 * half, 2 * half);
     }
   }
 }
@@ -1378,31 +1272,32 @@ function drawReadings(ctx, r, at) {
     if (!col(M, r, i, 'seen')) continue;
     var x = cx(at[i].x), y = cy(at[i].y);
     var heading = Math.round(M.pos[i][Math.max(0, r - 1) * 3 + 2]) & 3;
-    ctx.fillStyle = colors['ink-2'];
+    ctx.strokeStyle = colors['ink-2'];
+    ctx.lineCap = 'butt';
     for (var k = 0; k < 4; k++) {
       var dist = col(M, r, i, names[k]), d = (heading + k) & 3;
-      var len = Math.round((dist < 0 ? range : dist) / M.cellMm * C);
+      var len = (dist < 0 ? range : dist) / M.cellMm * C;
       var ex = x + DX[d] * len, ey = y + DY[d] * len;
       /* A ray to what was seen, with a bar across its end; dotted if nothing was. */
-      line(ctx, x, y, ex, ey, dist < 0 ? 1 : 0, 0);
+      line(ctx, x, y, ex, ey, 1, dist < 0 ? [2, 3] : null);
       if (dist >= 0)
-        line(ctx, ex - DY[d] * 2, ey + DX[d] * 2, ex + DY[d] * 2, ey - DX[d] * 2, 0, 0);
+        line(ctx, ex - DY[d] * 3, ey + DX[d] * 3, ex + DY[d] * 3, ey - DX[d] * 3, 1.5);
     }
     var radar = col(M, r, i, 'radar');
     if (radar > 0) {
-      ctx.fillStyle = robotColor(i);
-      ring(ctx, x, y, radar / M.cellMm * C, 2, 0);
+      ctx.strokeStyle = robotColor(i);
+      ring(ctx, x, y, radar / M.cellMm * C, 1.5, [3, 4]);
     }
   }
 }
 
 function drawMaze(now) {
-  var canvas = $('maze'), ctx = canvas.getContext('2d');
+  var ctx = sized($('maze'), G.w, G.h);
   var t = view.t, r = currentRound(), phase = t - (r - 1);
   var at = [];
 
   if (r === 0 || phase > 1) phase = 1;
-  ctx.drawImage(G.walls, 0, 0);
+  ctx.drawImage(G.walls, 0, 0, G.w, G.h);
   drawStation(ctx, now);
   for (var i = 0; i < M.n; i++) at.push(poseAt(i, t));
   /* Robots at the station share its cell: spread them round its middle. */
@@ -1461,8 +1356,8 @@ function robotPanel(r, i) {
   var rules = M.header.rules, html = [], effects = [], asked = [];
   var robot = M.header.robots[i];
 
-  html.push('<div class="robot-head bar" style="' + robotStyle(i) + '"><h2>' +
-            pixelHtml(name(i)) + '</h2><span>robot ' + i + '</span></div><div class="pane">');
+  html.push('<div class="robot-head bar" style="' + robotStyle(i) + '"><h2><i class="orb"></i>' +
+            esc(name(i)) + '</h2><span>robot ' + i + '</span></div><div class="pane">');
   html.push('<p class="state">' + esc(robotState(r, i)) + '</p>');
   if (rules.battery > 0) {
     var left = v('battery'), share = Math.max(0, Math.min(1, left / rules.battery));
@@ -1535,7 +1430,9 @@ function eventList(r) {
 
 function showConsole(r) {
   var c = M.console[view.tab], pre = $('console');
-  var end = c.offsets[r], begin = r > 0 ? c.offsets[r - 1] : 0, from = Math.max(0, begin - 12000);
+  var end = charStart(c.text, c.offsets[r]);
+  var begin = charStart(c.text, r > 0 ? c.offsets[r - 1] : 0);
+  var from = charStart(c.text, Math.max(0, begin - 12000));
   var before = bytesToText(c.text.slice(from, begin)), now = bytesToText(c.text.slice(begin, end));
 
   pre.innerHTML = '';
@@ -1566,7 +1463,7 @@ function makeChart(id, spec) {
   if (spec.ref)
     legend.push('<span><i class="dashed" style="--c:var(--ink-2)"></i>' + esc(spec.ref.name) +
                 '</span>');
-  setPx(fig.querySelector('.chart-title'), spec.title);
+  setText(fig.querySelector('.chart-title'), spec.title);
   fig.querySelector('.legend').innerHTML =
     spec.series.length > 1 || spec.ref ? legend.join('') : '';
   chart.canvas.addEventListener('pointermove', function (e) { hoverChart(chart, e); });
@@ -1582,95 +1479,107 @@ function makeChart(id, spec) {
   return chart;
 }
 
-var CK = 2;   /* screen pixels to a pixel of the charts and the timeline */
-
-/* The chart's size and margins, in its own pixels. */
+/* The chart's size and margins, in CSS pixels. */
 function chartBox(chart) {
   var c = chart.canvas;
-  return {w: Math.floor(c.clientWidth / CK), h: Math.floor(c.clientHeight / CK),
-          l: 32, r: 3, t: 5, b: 12};
+  return {w: c.clientWidth, h: c.clientHeight, l: 48, r: 10, t: 10, b: 24};
 }
 
 function chartX(chart, box, round) {
   var s = chart.spec;
   var f = (round - s.x0) / Math.max(1, s.x1 - s.x0);
-  return Math.round(box.l + f * (box.w - box.l - box.r - 1));
+  return box.l + f * (box.w - box.l - box.r);
 }
 
 function chartY(chart, box, value) {
-  return Math.round(box.h - box.b - 1 - value / chart.spec.yMax * (box.h - box.t - box.b - 1));
+  return box.h - box.b - value / chart.spec.yMax * (box.h - box.t - box.b);
 }
 
 function chartRound(chart, e) {
   var box = chartBox(chart), rect = chart.canvas.getBoundingClientRect(), s = chart.spec;
-  var f = ((e.clientX - rect.left) / rect.width * box.w - box.l) / (box.w - box.l - box.r - 1);
+  var f = (e.clientX - rect.left - box.l) / (box.w - box.l - box.r);
   if (f < -0.02 || f > 1.02) return null;
   return Math.max(s.x0, Math.min(s.x1, Math.round(s.x0 + f * (s.x1 - s.x0))));
 }
 
+/* A horizontal or vertical line on whole pixels, so that a 1-pixel line stays sharp. */
+function crisp(v) { return Math.round(v) + 0.5; }
+
 function drawChart(chart) {
   var c = chart.canvas, s = chart.spec, box = chartBox(chart), ctx;
-  var left = box.l, right = box.w - box.r - 1, base = chartY(chart, box, 0), k, v, x, y, step;
+  var left = box.l, right = box.w - box.r, base = chartY(chart, box, 0), k, v, x, y, step, label;
 
   if (right <= left) return;
-  if (c.width !== box.w || c.height !== box.h) {
-    c.width = box.w;
-    c.height = box.h;
-  }
-  ctx = c.getContext('2d');
+  ctx = sized(c, box.w, box.h);
   ctx.clearRect(0, 0, box.w, box.h);
-  /* Value grid: dotted, the baseline solid. */
+  ctx.font = '11px ' + colors.body;
+  ctx.fillStyle = colors['ink-2'];
+  /* Value grid, the baseline darker. */
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
   step = niceStep(s.yMax, 4, false);
   for (v = 0; v <= s.yMax * 1.0001; v += step) {
-    y = chartY(chart, box, v);
-    ctx.fillStyle = v === 0 ? colors.axis : colors.grid;
-    if (v === 0) ctx.fillRect(left, y, right - left + 1, 1);
-    else for (x = left; x <= right; x += 2) ctx.fillRect(x, y, 1, 1);
-    ctx.fillStyle = colors['ink-2'];
-    canvasText(ctx, short(v), left - 4, y - 3, 'right');
+    y = crisp(chartY(chart, box, v));
+    ctx.strokeStyle = v === 0 ? colors.axis : colors.grid;
+    line(ctx, left, y, right, y, 1);
+    ctx.fillText(short(v), left - 6, y);
   }
   /* Rounds. */
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
   step = niceStep(Math.max(1, s.x1 - s.x0), 6, true);
-  for (v = Math.ceil(s.x0 / step) * step; v <= s.x1; v += step)
-    canvasText(ctx, num(v), chartX(chart, box, v), base + 4, 'center');
-  if (s.ref) {
-    y = chartY(chart, box, s.ref.value);
-    for (x = left; x <= right; x++)
-      if (Math.floor((x - left) / 3) % 2 === 0) ctx.fillRect(x, y, 1, 1);
+  for (v = Math.ceil(s.x0 / step) * step; v <= s.x1; v += step) {
+    label = num(v);
+    var half = ctx.measureText(label).width / 2;
+    ctx.fillText(label, Math.max(half, Math.min(box.w - half, chartX(chart, box, v))), base + 6);
   }
-  /* The series: a line from round to round. */
+  if (s.ref) {
+    y = crisp(chartY(chart, box, s.ref.value));
+    ctx.strokeStyle = colors['ink-2'];
+    line(ctx, left, y, right, y, 1, [5, 4]);
+  }
+  /* The series: a line from round to round, broken where a robot did not run. */
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2;
   for (k = 0; k < s.series.length; k++) {
-    var values = s.series[k].values, px = null, py = 0;
-    ctx.fillStyle = robotColor(s.series[k].robot);
+    var values = s.series[k].values, open = false;
+    ctx.strokeStyle = robotColor(s.series[k].robot);
+    ctx.beginPath();
     for (var r = s.x0; r <= s.x1; r++) {
       v = values[r];
-      if (v === null) { px = null; continue; }
+      if (v === null) { open = false; continue; }
       x = chartX(chart, box, r);
       y = chartY(chart, box, v);
-      if (px === null) ctx.fillRect(x, y, 1, 1);
-      else line(ctx, px, py, x, y, 0, 0);
-      px = x;
-      py = y;
+      if (open) {
+        ctx.lineTo(x, y);
+      } else {
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 0.01, y);   /* a round by itself still shows, as a dot */
+        open = true;
+      }
     }
+    ctx.stroke();
   }
   /* Where playback is, and where the pointer is. */
   var now = currentRound();
   if (now >= s.x0) {
-    ctx.fillStyle = colors.ink;
-    ctx.fillRect(chartX(chart, box, now), box.t, 1, base - box.t + 1);
+    ctx.strokeStyle = colors.ink;
+    x = crisp(chartX(chart, box, now));
+    line(ctx, x, box.t, x, base, 1);
   }
   if (chart.hover !== null) {
-    x = chartX(chart, box, chart.hover);
-    ctx.fillStyle = colors.axis;
-    ctx.fillRect(x, box.t, 1, base - box.t + 1);
+    x = crisp(chartX(chart, box, chart.hover));
+    ctx.strokeStyle = colors.axis;
+    line(ctx, x, box.t, x, base, 1);
     for (k = 0; k < s.series.length; k++) {
       v = s.series[k].values[chart.hover];
       if (v === null) continue;
       y = chartY(chart, box, v);
       ctx.fillStyle = colors.surface;
-      ctx.fillRect(x - 3, y - 3, 7, 7);
+      disc(ctx, x, y, 5.5);
       ctx.fillStyle = robotColor(s.series[k].robot);
-      ctx.fillRect(x - 2, y - 2, 5, 5);
+      disc(ctx, x, y, 4);
     }
   }
 }
@@ -1733,36 +1642,38 @@ function buildCharts(m) {
 
 /* ---- the timeline --------------------------------------------------------- */
 
-/* The height of each robot's lane of marks, in timeline pixels; lanes are a pixel apart. */
-function laneHeight(n) { return n === 1 ? 9 : n === 2 ? 4 : n <= 4 ? 3 : 2; }
+var THUMB = 14;   /* the slider's thumb, in CSS pixels: #scrub in the CSS */
+
+/* The height of each robot's lane of marks, in CSS pixels; lanes are 2 pixels apart. */
+function laneHeight(n) { return n === 1 ? 12 : n === 2 ? 7 : n <= 4 ? 5 : 4; }
 
 /*
  * Marks above the slider, a lane per robot, in line with the slider's thumb:
- * the thumb is 18 screen pixels wide (#scrub in the CSS), so its middle runs
- * from 9 pixels in at round 0 to 9 pixels short of the end.
+ * its middle runs from THUMB / 2 in at round 0 to THUMB / 2 short of the end.
  */
 function drawMarks() {
-  var c = $('marks'), lane = laneHeight(M.n), ctx, w, h;
+  var c = $('marks'), lane = laneHeight(M.n), gap = 2, h = lane * M.n + gap * (M.n - 1), ctx, w;
 
-  c.style.height = (lane * M.n + M.n - 1) * CK + 'px';
-  w = Math.floor(c.clientWidth / CK);
-  h = Math.floor(c.clientHeight / CK);
-  if (w <= 0 || h <= 0) return;
-  c.width = w;
-  c.height = h;
-  ctx = c.getContext('2d');
+  c.style.height = h + 'px';
+  w = c.clientWidth;
+  if (w <= 0) return;
+  ctx = sized(c, w, h);
+  ctx.clearRect(0, 0, w, h);
   M.events.forEach(function (e) {
     if (e.kind !== 'use' && e.kind !== 'arrive' && e.kind !== 'empty') return;
-    var x = Math.round((9 - CK / 2 + e.r / Math.max(1, M.last) * (w * CK - 18)) / CK);
-    var top = e.i * (lane + 1), bottom = top + lane - 1;
+    var x = THUMB / 2 + e.r / Math.max(1, M.last) * (w - THUMB);
+    var top = e.i * (lane + gap), bottom = top + lane;
     ctx.fillStyle = robotColor(e.i);
     if (e.kind === 'arrive') {
       /* A flag. */
-      var mid = (top + bottom) / 2;
-      for (var y = top; y <= bottom; y++)
-        ctx.fillRect(x, y, 1 + Math.round(mid - top - Math.abs(y - mid)), 1);
+      ctx.beginPath();
+      ctx.moveTo(x - 1, top);
+      ctx.lineTo(x + lane, (top + bottom) / 2);
+      ctx.lineTo(x - 1, bottom);
+      ctx.closePath();
+      ctx.fill();
     } else {
-      ctx.fillRect(x, top, 1, bottom - top + 1);
+      ctx.fillRect(x - 1, top, 2, lane);
     }
   });
 }
@@ -1808,7 +1719,7 @@ function render(now) {
     showConsole(r);
     charts.forEach(drawChart);
     $('scrub').value = r;
-    setPx($('where'), 'Round ' + num(r) + ' of ' + num(M.last));
+    setText($('where'), 'Round ' + num(r) + ' of ' + num(M.last));
     $('scrub').setAttribute('aria-valuetext', 'Round ' + r + ' of ' + M.last);
   }
 }
@@ -1837,7 +1748,7 @@ function setPlaying(on) {
   if (on && view.t >= M.last) view.t = 0;
   view.playing = on;
   view.before = null;
-  setPx($('play'), on ? 'Pause' : 'Play');
+  setText($('play'), on ? 'Pause' : 'Play');
   ask();
 }
 
@@ -1866,7 +1777,7 @@ function showReplay(m) {
   $('scrub').max = m.last;
   /* Room for the longest round counter, so the timeline keeps its width. */
   $('where').style.minWidth =
-    textWidth('Round ' + num(m.last) + ' of ' + num(m.last)) * 2 + 26 + 'px';
+    Math.ceil(textWidth('Round ' + num(m.last) + ' of ' + num(m.last), 13)) + 26 + 'px';
   $('table').open = false;
   $('table-body').innerHTML = '';
   $('settings').textContent = m.header.settings + '\n# firmware\n' +
@@ -1876,7 +1787,7 @@ function showReplay(m) {
   var tabs = [];
   for (var i = 0; i < m.n; i++)
     tabs.push('<button type="button" role="tab" data-tab="' + i + '" aria-selected="' +
-              (i === 0) + '">' + pixelHtml(name(i)) + '</button>');
+              (i === 0) + '">' + esc(name(i)) + '</button>');
   $('console-tabs').innerHTML = tabs.join('');
   charts = buildCharts(m);
   layout();
@@ -1897,14 +1808,14 @@ function showTournament(d) {
   $('replay').hidden = true;
   $('tournament').hidden = false;
   $('heading').className = '';
-  setPx($('heading'), 'Tournament');
+  setText($('heading'), 'Tournament');
   var missing = d.void ? d.void.length : 0;
-  $('about').textContent = plural(names.length, 'robot', 'robots') + ', ' +
-                           plural(d.matches.length, 'match', 'matches') + ' played' +
-                           (missing ? ', ' + num(missing) + ' void or not played yet' : '') +
-                           '. Each pair meets on ' + (d.seeds === 1 ? 'seed ' + d.first_seed
-                           : plural(d.seeds, 'seed', 'seeds') + ', ' + d.first_seed + ' to ' +
-                           (d.first_seed + d.seeds - 1)) + ', once in each starting slot.';
+  //$('about').textContent = plural(names.length, 'robot', 'robots') + ', ' +
+  //                         plural(d.matches.length, 'match', 'matches') + ' played' +
+  //                         (missing ? ', ' + num(missing) + ' void or not played yet' : '') +
+  //                         '. Each pair meets on ' + (d.seeds === 1 ? 'seed ' + d.first_seed
+  //                         : plural(d.seeds, 'seed', 'seeds') + ', ' + d.first_seed + ' to ' +
+  //                         (d.first_seed + d.seeds - 1)) + ', once in each starting slot.';
   $('outcome').textContent = !d.standings.length || !d.matches.length ? '' :
     d.standings[0].name + (missing ? ' leads with ' : ' comes first with ') +
     plural(d.standings[0].points, 'point', 'points') + '.';
@@ -1981,11 +1892,23 @@ function showEmpty(message) {
   $('tournament').hidden = true;
   $('empty').hidden = false;
   $('heading').className = '';
-  setPx($('heading'), 'script2win');
-  $('about').textContent = 'Match viewer';
+  setText($('heading'), 'script2win');
+  //$('about').textContent = 'Match viewer';
   $('outcome').textContent = '';
+  setText($('drop-title'), 'Open a replay');
+  $('drop-help').hidden = false;
+  $('drop-pick').hidden = false;
   $('error').hidden = !message;
   $('error').textContent = message || '';
+}
+
+/* The replay or tournament written into this page cannot be shown: say why, and do not
+ * ask for a file, since the page is meant to show its own. */
+function showBroken(message) {
+  showEmpty(message);
+  setText($('drop-title'), 'This page cannot be shown');
+  $('drop-help').hidden = true;
+  $('drop-pick').hidden = true;
 }
 
 function openText(text) {
@@ -2083,18 +2006,19 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', fun
 
 /* ---- start ---------------------------------------------------------------- */
 
-Array.prototype.forEach.call(document.querySelectorAll('[data-px]'), function (el) {
-  setPx(el, el.textContent.trim());
-});
 readColors();
 var data = $('s2w-data');
 if (data.dataset.kind === 'replay') {
-  openText(data.textContent);
+  try {
+    showReplay(parseReplay(data.textContent));
+  } catch (e) {
+    showBroken('The replay in this page cannot be shown: ' + e.message);
+  }
 } else if (data.dataset.kind === 'tournament') {
   try {
     showTournament(JSON.parse(data.textContent));
   } catch (e) {
-    showEmpty('The tournament data in this page cannot be read: ' + e.message);
+    showBroken('The tournament in this page cannot be shown: ' + e.message);
   }
 } else {
   showEmpty('');

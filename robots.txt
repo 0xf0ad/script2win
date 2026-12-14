@@ -1,0 +1,3 @@
+saboteur       firmware/examples/saboteur/build/saboteur.elf
+explorer       firmware/examples/explorer/build/explorer.elf
+wall-follower  firmware/examples/wall_follower/build/wall_follower.elf

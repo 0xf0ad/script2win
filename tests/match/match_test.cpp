@@ -942,6 +942,7 @@ typedef struct {
     std::vector<int64_t> battery[S2W_MAX_ROBOTS];  /* at the end of each round */
     std::vector<uint64_t> ticks[S2W_MAX_ROBOTS];   /* its budget; 0 where it did not run */
     std::vector<S2wSensors> sensors[S2W_MAX_ROBOTS]; /* the readings sent; radar 0 if none */
+    std::vector<uint64_t> told[S2W_MAX_ROBOTS];    /* its R line's instruction count; 0 if none */
     std::vector<CheckLine> lines[S2W_MAX_ROBOTS];  /* the CHECK lines it printed */
     char info[S2W_MAX_ROBOTS][160];                /* the first I line it was sent */
     uint64_t world;
@@ -965,6 +966,7 @@ static void play_match(const S2wMatchConfig *c, MatchTrace *t, const S2wPose *st
         t->battery[i].clear();
         t->ticks[i].clear();
         t->sensors[i].clear();
+        t->told[i].clear();
         t->lines[i].clear();
         t->info[i][0] = '\0';
         if (starts != NULL)
@@ -991,6 +993,15 @@ static void play_match(const S2wMatchConfig *c, MatchTrace *t, const S2wPose *st
             t->battery[i].push_back(r->battery);
             t->ticks[i].push_back(r->ran ? r->ticks : 0);
             t->sensors[i].push_back(r->ran && r->sent_sensors ? r->sensors : none);
+            if (r->ran && log.round > 0) {
+                int64_t battery;
+                uint64_t told;
+
+                read_status_line(r, &battery, &told);
+                t->told[i].push_back(told);
+            } else {
+                t->told[i].push_back(0);
+            }
             compute_due[i] = s2w_match_world(m)->robot[i].compute_due;
         }
         if (s2w_match_over(m))
@@ -1526,6 +1537,9 @@ TEST(a_hack_that_takes_a_whole_round_skips_the_next_one) {
         CHECK_EQ(a.ticks[i][2], 0);
         CHECK_EQ(a.rounds[i][2], 0);
         CHECK_EQ(a.ticks[i][3], c.round_ticks);
+        /* Round 3's status: the firmware executed nothing in round 2. */
+        CHECK_EQ(a.told[i][3], 0);
+        CHECK(a.told[i][4] > 0);
         CHECK_EQ(a.stats[i].rounds_run, 7);
         CHECK_MSG(strcmp(line_text(&a, i, "USE", 0), "USE 3 4 1") == 0, "%s",
                   line_text(&a, i, "USE", 0));

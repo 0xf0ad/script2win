@@ -136,7 +136,8 @@ same rounds, and each effect starts and ends in exactly the configured rounds
 
 ## The defaults
 
-A starting point for play-testing, not a balance tested over many matches.
+A starting point for play-testing, not a balance tested over many matches;
+`s2w-abilities` can test it ([ability-analysis.md](ability-analysis.md)).
 The example robots spend about 38,000 units a round ([energy.md](energy.md)),
 so one use costs what they spend in 5 rounds (the hammer, 205,000) to 29 (the
 hacker, 1,100,000). The jammer is in a class of its own: a full 30 rounds cost
@@ -170,6 +171,15 @@ through the speaker, but they cost the saboteur too: each hack takes a round,
 and its two jammer uses take 60,000,000 of its battery. Two saboteurs against
 each other on seeds 1 to 5 ran out of battery in three of the ten robot runs.
 `the_saboteur_slows_the_explorer_down` checks seed 1.
+
+## Is an ability overused?
+
+`s2w-abilities` reads many replays and reports how robots used each ability
+and whether they win clearly more often in the matches in which they use it,
+each robot compared with itself. [ability-analysis.md](ability-analysis.md)
+explains how to run it, read its report and switch an ability off for a fair
+comparison. Over 120 matches of the example robots, no ability is overused,
+and the jammer costs the saboteur more than it gains.
 
 The limits of these rules are listed in
 [limitations.md](limitations.md#abilities).

@@ -7,6 +7,7 @@
  * again; they are skipped without QEMU or the example firmware.
  */
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 
 #include <vector>
 
+#include "s2w/match/ability_stats.h"
 #include "s2w/match/config.h"
 #include "s2w/match/json.h"
 #include "s2w/match/match.h"
@@ -491,6 +493,326 @@ TEST(pages_hold_their_data_in_one_place) {
     }
 }
 
+/*
+ * Every element the viewer's script looks up with $('name') is in the page,
+ * outside HTML comments. A script that writes to a missing element throws,
+ * and the page falls back to asking for a replay file, whatever it holds.
+ */
+TEST(the_viewer_looks_up_only_elements_its_page_has) {
+    std::vector<char> page, markup;
+    char error[256];
+    size_t code = 0, i;
+    int lookups = 0;
+
+    CHECK(s2w_viewer_page(S2W_VIEWER_EMPTY, NULL, 0, &page, error, sizeof error) == 0);
+    while (code + 8 <= page.size() && memcmp(page.data() + code, "<script>", 8) != 0)
+        code++;
+    CHECK(code + 8 <= page.size());
+
+    /* The markup before the script, without its comments. */
+    for (i = 0; i < code; i++) {
+        if (i + 4 <= code && memcmp(page.data() + i, "<!--", 4) == 0) {
+            while (i + 3 <= code && memcmp(page.data() + i, "-->", 3) != 0)
+                i++;
+            CHECK(i + 3 <= code);
+            i += 2;
+            continue;
+        }
+        markup.push_back(page[i]);
+    }
+
+    /* Each lookup in the script, on lines that are not // comments. */
+    for (i = code; i < page.size();) {
+        size_t end = i, k = i;
+
+        while (end < page.size() && page[end] != '\n')
+            end++;
+        while (k < end && page[k] == ' ')
+            k++;
+        if (!(k + 2 <= end && page[k] == '/' && page[k + 1] == '/')) {
+            for (; k + 3 <= end; k++) {
+                char id[80];
+                size_t n = 0;
+
+                if (memcmp(page.data() + k, "$('", 3) != 0)
+                    continue;
+                k += 3;
+                while (k < end && page[k] != '\'' && n + 1 < sizeof id)
+                    id[n++] = page[k++];
+                id[n] = '\0';
+                if (k + 2 > end || page[k + 1] != ')')
+                    continue; /* a name put together, as $('robot-' + i) */
+                {
+                    char attribute[96];
+
+                    snprintf(attribute, sizeof attribute, "id=\"%s\"", id);
+                    CHECK_MSG(contains(&markup, attribute),
+                              "the viewer's script looks up $('%s'), which the page lacks", id);
+                }
+                lookups++;
+            }
+        }
+        i = end + 1;
+    }
+    CHECK(lookups > 50);
+}
+
+/* ---- ability use (docs/abilities.md) ------------------------------------ */
+
+static void append(std::vector<char> *out, const char *text) {
+    out->insert(out->end(), text, text + strlen(text));
+}
+
+/*
+ * A two-robot replay, with only the columns the ability reader needs: robot
+ * a asks for the speaker twice (once while it cools down) and for ability 7;
+ * b asks for the hacker, and for the jammer, which is switched off.
+ * `end` is the end line, or NULL to leave it out.
+ */
+static void small_replay(const char *path, const char *end, const char *after = NULL) {
+    static const char hash[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    static const int cooldown[S2W_ABILITY_COUNT] = {0, 10, 20, 5, 4};
+    std::vector<char> text;
+    char buf[256];
+
+    append(&text, "{\"format\":\"s2w-replay\",\"version\":1,\"settings\":\"seed = 1\\n\","
+                  "\"robots\":[");
+    snprintf(buf, sizeof buf, "{\"name\":\"a\",\"firmware\":\"a.elf\",\"sha256\":\"%s\"},"
+             "{\"name\":\"b\",\"firmware\":\"b.elf\",\"sha256\":\"%s\"}],\"abilities\":[",
+             hash, hash);
+    append(&text, buf);
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+        snprintf(buf, sizeof buf, "%s{\"name\":\"%s\",\"enabled\":%s,\"cooldown\":%d}",
+                 a > S2W_SPEAKER ? "," : "", s2w_ability_name(a),
+                 a == S2W_JAMMER ? "false" : "true", cooldown[a]);
+        append(&text, buf);
+    }
+    append(&text, "],\"columns\":[\"ran\",\"ability\",\"ability_result\"]}\n");
+    append(&text, "{\"round\":0,\"robots\":[[1,-1,0],[1,-1,0]],\"world\":\"0\"}\n");
+    append(&text, "{\"round\":1,\"robots\":[[1,1,1],[1,4,1]],\"world\":\"0\"}\n");
+    append(&text, "{\"round\":2,\"robots\":[[1,1,9],[1,2,7]],\"world\":\"0\"}\n");
+    append(&text, "{\"round\":3,\"robots\":[[1,7,5],[0,-1,0]],\"world\":\"0\"}\n");
+    if (end != NULL) {
+        append(&text, end);
+        append(&text, "\n");
+    }
+    if (after != NULL)
+        append(&text, after);
+    write_text(path, text.data(), text.size());
+}
+
+static const char draw_end[] =
+    "{\"end\":true,\"rounds\":3,\"winner\":-1,\"reason\":\"arrived in the same round\","
+    "\"finished\":[3,3],\"path_left\":[0,0],\"world\":\"0\",\"stats\":["
+    "{\"used\":[1,0,0,0],\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}";
+
+TEST(ability_use_is_read_from_a_replay) {
+    char path[PATH_MAX];
+    char error[512];
+    std::vector<S2wAbilityEntry> e;
+    uint64_t key, again;
+    S2wJsonSpan cell[2];
+    const char *list = "[1, [2, 3], \"x\"]";
+
+    /* All the elements of an array in one pass, even beyond those kept. */
+    CHECK_EQ(s2w_json_elements(s2w_json_span(list, strlen(list)), cell, 2), 3);
+    CHECK(cell[1].len == 6 && memcmp(cell[1].text, "[2, 3]", 6) == 0);
+    CHECK_EQ(s2w_json_elements(s2w_json_span("[]", 2), cell, 2), 0);
+    CHECK(s2w_json_elements(s2w_json_span("[1,", 3), cell, 2) == -1);
+    CHECK(s2w_json_elements(s2w_json_span("{}", 2), cell, 2) == -1);
+
+    scratch_path(path, sizeof path, "abilities.jsonl");
+    small_replay(path, draw_end);
+    CHECK_MSG(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+                  S2W_ABILITY_READ_OK, "%s", error);
+    CHECK_EQ(e.size(), 2u);
+    CHECK(strcmp(e[0].name, "a") == 0 && strcmp(e[1].name, "b") == 0);
+    CHECK_EQ(e[0].robots, 2);
+    CHECK_EQ(e[0].rounds, 3u);
+    CHECK(e[0].score == 0.5 && e[1].score == 0.5); /* a draw, shared */
+    CHECK(e[0].ability[S2W_SPEAKER].enabled && !e[0].ability[S2W_JAMMER].enabled);
+    CHECK_EQ(e[0].ability[S2W_SPEAKER].cooldown, 10);
+    CHECK_EQ(e[0].ability[S2W_SPEAKER].used, 1u);
+    CHECK_EQ(e[0].ability[S2W_SPEAKER].landed, 1u);
+    CHECK_EQ(e[0].ability[S2W_SPEAKER].asked, 2u);
+    CHECK_EQ(e[0].ability[S2W_SPEAKER].cooling, 1u);
+    CHECK_EQ(e[1].ability[S2W_HACKER].used, 1u);
+    CHECK_EQ(e[1].ability[S2W_HACKER].asked, 1u);
+    CHECK_EQ(e[1].ability[S2W_JAMMER].asked, 1u);
+    CHECK_EQ(e[1].ability[S2W_JAMMER].cooling, 0u);
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) /* ability 7 is no ability */
+        CHECK_EQ(e[0].ability[a].asked, a == S2W_SPEAKER ? 2u : 0u);
+
+    /* The same match gives the same key; another ending, another key. */
+    CHECK(s2w_ability_read_replay(path, &e, &again, error, sizeof error) == 0 && again == key);
+    small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":1,\"finished\":[-1,2],"
+                       "\"path_left\":[4,0],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
+                       "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
+    e.clear();
+    CHECK_MSG(s2w_ability_read_replay(path, &e, &again, error, sizeof error) == 0, "%s", error);
+    CHECK(again != key);
+    CHECK(e[0].score == 0 && e[1].score == 1);
+    CHECK(e[0].rounds == 3 && e[1].rounds == 2); /* b's rounds end when it arrives */
+
+    /* Nobody arrived and both are as near: a draw. */
+    small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":-1,\"finished\":[-1,-1],"
+                       "\"path_left\":[4,4],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
+                       "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
+    e.clear();
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) == 0);
+    CHECK(e[0].score == 0.5 && e[1].score == 0.5);
+
+    /* Nothing is appended from a replay that cannot be counted. */
+    e.clear();
+    small_replay(path, NULL);
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+          S2W_ABILITY_UNFINISHED);
+    small_replay(path, draw_end, "{\"round\":4,\"robots\":[[1,-1,0],[1,-1,0]]}\n");
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+          S2W_ABILITY_BAD_REPLAY);
+    CHECK_MSG(strstr(error, "line 7") != NULL, "%s", error);
+    /* A winner the result does not give. */
+    small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":0,\"finished\":[-1,2],"
+                       "\"path_left\":[4,0],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
+                       "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+          S2W_ABILITY_BAD_REPLAY);
+    write_text(path, "{\"match\":1,\"seed\":4}\n", 21);
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+          S2W_ABILITY_NOT_A_REPLAY);
+    CHECK_EQ(e.size(), 0u);
+}
+
+/* A robot's match: `used` and `off` are bit masks of abilities, by S2wAbility. */
+static S2wAbilityEntry played(const char *name, unsigned used, unsigned off, double score,
+                              char hash = 'a') {
+    S2wAbilityEntry e;
+
+    memset(&e, 0, sizeof e);
+    snprintf(e.name, sizeof e.name, "%s", name);
+    memset(e.sha256, hash, 64);
+    e.robots = 2;
+    e.rounds = 100;
+    e.score = score;
+    for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
+        e.ability[a].enabled = !(off & (1u << a));
+        e.ability[a].cooldown = 10;
+        e.ability[a].used = e.ability[a].enabled && (used & (1u << a)) ? 2 : 0;
+        e.ability[a].asked = e.ability[a].used;
+    }
+    return e;
+}
+
+/* `n` matches, `won` of them won. */
+static void play_many(std::vector<S2wAbilityEntry> *out, const char *name, unsigned used,
+                      unsigned off, int n, int won, char hash = 'a') {
+    for (int i = 0; i < n; i++)
+        out->push_back(played(name, used, off, i < won ? 1.0 : 0.0, hash));
+}
+
+/* `matches` with the jammer, `won_using` of them won, and as many with it switched off. */
+static S2wAbilityVerdict jammer_verdict(int won_using, int won_not, int matches,
+                                        double margin = 0.10, std::vector<char> *report = NULL) {
+    std::vector<S2wAbilityEntry> e;
+    std::vector<S2wAbilityRobot> robots;
+    S2wAbilitySummary s;
+
+    play_many(&e, "a", 1u << S2W_JAMMER, 0, matches, won_using);
+    play_many(&e, "a", 0, 1u << S2W_JAMMER, matches, won_not);
+    s2w_ability_summarise(&e, margin, &s, &robots);
+    if (report != NULL)
+        s2w_ability_report(&s, &robots, report);
+    return s.effect[S2W_JAMMER].verdict;
+}
+
+TEST(an_ability_is_overused_when_its_users_win_more_with_it) {
+    const unsigned hammer = 1u << S2W_HAMMER, jammer = 1u << S2W_JAMMER;
+    const unsigned hacker = 1u << S2W_HACKER;
+    std::vector<S2wAbilityEntry> e;
+    std::vector<S2wAbilityRobot> robots;
+    std::vector<char> report;
+    S2wAbilitySummary s;
+    const S2wAbilityEffect *f = &s.effect[S2W_JAMMER];
+
+    /* 80% with the jammer, 40% with it switched off; the hammer used always, the speaker
+     * never, the hacker switched off throughout. */
+    play_many(&e, "a", hammer | jammer, hacker, 20, 16);
+    play_many(&e, "a", hammer, hacker | jammer, 20, 8);
+    s2w_ability_summarise(&e, 0.10, &s, &robots);
+    CHECK_EQ(s.entries, 40u);
+    CHECK_EQ(robots.size(), 1u);
+    CHECK_EQ(robots[0].matches, 40u);
+    CHECK_EQ(robots[0].used[S2W_JAMMER], 20u);
+    CHECK_EQ(robots[0].off[S2W_JAMMER], 20u);
+    CHECK_EQ(s.use[S2W_JAMMER].matches, 20u);
+    CHECK_EQ(s.use[S2W_JAMMER].used_in, 20u);
+    CHECK_EQ(s.use[S2W_JAMMER].uses, 40u);
+    CHECK_EQ(s.use[S2W_JAMMER].most, 200u); /* 100 rounds, a cooldown of 10 */
+    CHECK_EQ(s.uses, 120u);
+    CHECK(f->used == 20 && f->unused == 20 && f->off == 20);
+    CHECK_MSG(fabs(f->difference - 0.40) < 1e-9, "%f", f->difference);
+    /* Pooled variance 8/38, weight 20 * 20 / 40. */
+    CHECK_MSG(fabs(f->half_width - 1.96 * sqrt(8.0 / 38 / 10)) < 1e-9, "%f", f->half_width);
+    CHECK_EQ(f->verdict, S2W_VERDICT_OVERUSED);
+    CHECK_EQ(s.effect[S2W_SPEAKER].verdict, S2W_VERDICT_NEVER_USED);
+    CHECK_EQ(s.effect[S2W_HAMMER].verdict, S2W_VERDICT_NO_CONTRAST);
+    CHECK_EQ(s.effect[S2W_HACKER].verdict, S2W_VERDICT_SWITCHED_OFF);
+    s2w_ability_report(&s, &robots, &report);
+    CHECK(contains(&report, "OVERUSED: wins more when used"));
+    CHECK(contains(&report, "+40.0  +11.6 to +68.4"));
+    CHECK(contains(&report, "20 of 40 (20 off)"));
+
+    CHECK_EQ(jammer_verdict(8, 16, 20), S2W_VERDICT_WINS_LESS);
+    CHECK_EQ(jammer_verdict(12, 12, 20), S2W_VERDICT_NO_CLEAR_DIFFERENCE);
+    /* 10 points, but the interval reaches below 0. */
+    CHECK_EQ(jammer_verdict(13, 11, 20), S2W_VERDICT_NO_CLEAR_DIFFERENCE);
+    /* Clear, but under the margin. */
+    CHECK_EQ(jammer_verdict(550, 500, 1000), S2W_VERDICT_NO_CLEAR_DIFFERENCE);
+    CHECK_EQ(jammer_verdict(550, 500, 1000, 0.04), S2W_VERDICT_OVERUSED);
+    /* Few matches; the interval shown stops at +100 points. */
+    report.clear();
+    CHECK_EQ(jammer_verdict(5, 1, 6, 0.10, &report), S2W_VERDICT_TOO_FEW);
+    CHECK(contains(&report, "to +100.0"));
+}
+
+TEST(each_robot_is_compared_with_itself) {
+    const unsigned hacker = 1u << S2W_HACKER;
+    std::vector<S2wAbilityEntry> e;
+    std::vector<S2wAbilityRobot> robots;
+    std::vector<char> report;
+    S2wAbilitySummary s;
+
+    /* The robot that uses the hacker wins every match and the one that does not loses
+     * every one, but neither shows what the hacker does. */
+    play_many(&e, "strong", hacker, 0, 30, 30);
+    play_many(&e, "weak", 0, 0, 30, 0);
+    s2w_ability_summarise(&e, 0.10, &s, &robots);
+    CHECK_EQ(s.effect[S2W_HACKER].verdict, S2W_VERDICT_NO_CONTRAST);
+    /* One that wins as often either way. */
+    play_many(&e, "middling", hacker, 0, 10, 5);
+    play_many(&e, "middling", 0, 0, 10, 5);
+    s2w_ability_summarise(&e, 0.10, &s, &robots);
+    CHECK_EQ(s.effect[S2W_HACKER].used, 10u);
+    CHECK_EQ(s.effect[S2W_HACKER].unused, 10u);
+    CHECK(s.effect[S2W_HACKER].difference == 0);
+    CHECK_EQ(s.effect[S2W_HACKER].verdict, S2W_VERDICT_NO_CLEAR_DIFFERENCE);
+
+    /* Another firmware of the same name is another robot, and so is the same one in
+     * matches of more robots. */
+    play_many(&e, "weak", 0, 0, 3, 1, 'b');
+    e.push_back(played("weak", 0, 0, 0));
+    e.back().robots = 4;
+    s2w_ability_summarise(&e, 0.10, &s, &robots);
+    CHECK_EQ(robots.size(), 5u);
+    CHECK(strcmp(robots[0].name, "middling") == 0 && strcmp(robots[4].name, "weak") == 0);
+    CHECK(robots[2].sha256[0] == 'a' && robots[2].robots == 2);
+    CHECK(robots[3].sha256[0] == 'a' && robots[3].robots == 4);
+    CHECK(robots[4].sha256[0] == 'b');
+    CHECK(s.fewest_robots == 2 && s.most_robots == 4);
+    s2w_ability_report(&s, &robots, &report);
+    CHECK(contains(&report, "in matches of 2 to 4 robots"));
+}
+
 /* ---- recorded matches --------------------------------------------------- */
 
 static const char *const explorer_elf =
@@ -765,6 +1087,10 @@ static const TestCase tests[] = {
     TEST_ENTRY(standings_rank_by_points_then_each_tie_break),
     TEST_ENTRY(the_entrants_file_names_robots_and_finds_their_firmware),
     TEST_ENTRY(pages_hold_their_data_in_one_place),
+    TEST_ENTRY(the_viewer_looks_up_only_elements_its_page_has),
+    TEST_ENTRY(ability_use_is_read_from_a_replay),
+    TEST_ENTRY(an_ability_is_overused_when_its_users_win_more_with_it),
+    TEST_ENTRY(each_robot_is_compared_with_itself),
     TEST_ENTRY(a_recorded_match_plays_again_the_same),
     TEST_ENTRY(a_match_of_four_robots_records_and_plays_again_the_same),
     TEST_ENTRY(verify_names_the_first_difference_and_refuses_other_firmware),
