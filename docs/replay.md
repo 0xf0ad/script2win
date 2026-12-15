@@ -82,7 +82,10 @@ robots the panels move below the maze. The look is a simple Aero-style glass:
 panels are translucent windows with glossy title bars on a sky-blue
 background, robots are glossy orbs with their slot numbers, and the maze,
 timeline and charts are drawn smoothly at the screen's resolution. The page
-follows the browser's light or dark setting.
+follows the browser's light or dark setting until the button at the top right
+switches it. The choice is kept where the browser lets pages opened from disk
+store settings: Chrome shares it between pages, Firefox keeps it per page. The
+leaderboard's links pass it on to the matches (`#theme=dark`), in any browser.
 
 The viewer is `viewer/viewer.html`: one file of HTML, CSS and plain
 JavaScript, compiled into the tools (`competition/embed.cmake`), so

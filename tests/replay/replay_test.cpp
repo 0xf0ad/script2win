@@ -505,9 +505,12 @@ TEST(the_viewer_looks_up_only_elements_its_page_has) {
     int lookups = 0;
 
     CHECK(s2w_viewer_page(S2W_VIEWER_EMPTY, NULL, 0, &page, error, sizeof error) == 0);
-    while (code + 8 <= page.size() && memcmp(page.data() + code, "<script>", 8) != 0)
-        code++;
-    CHECK(code + 8 <= page.size());
+    /* The main script is the last <script>; a small one in <head> comes before the markup. */
+    CHECK(page.size() >= 8);
+    for (i = 0; i + 8 <= page.size(); i++)
+        if (memcmp(page.data() + i, "<script>", 8) == 0)
+            code = i;
+    CHECK(code > 0);
 
     /* The markup before the script, without its comments. */
     for (i = 0; i < code; i++) {

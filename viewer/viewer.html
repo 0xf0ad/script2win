@@ -15,6 +15,20 @@
   (glossy orbs with their slot numbers) and the charts are drawn smoothly at
   the screen's own resolution.
 -->
+<script>
+/*
+ * Light or dark, before anything is drawn: the one a link asked for (#theme=dark),
+ * else the one chosen with the button, else the browser's.
+ */
+(function () {
+  var asked = /theme=(light|dark)/.exec(location.hash), theme = asked ? asked[1] : null;
+  if (!theme)
+    try { theme = localStorage.getItem('s2w-theme'); } catch (e) { /* storage not allowed */ }
+  if (theme !== 'light' && theme !== 'dark')
+    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
 <style>
 :root {
   color-scheme: light;
@@ -77,59 +91,58 @@
   --body: "Segoe UI", system-ui, -apple-system, "Noto Sans", "DejaVu Sans", sans-serif;
   --mono: Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --wallpaper: linear-gradient(180deg, #06121d 0%, #0a2840 45%, #123f5e 100%);
-    --streaks: radial-gradient(120% 55% at 88% -12%, rgba(120, 190, 255, 0.2), transparent 62%),
-               radial-gradient(80% 45% at -5% 28%, rgba(120, 190, 255, 0.08), transparent 70%);
-    --page: #0a2840;
-    --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.07));
-    --glass-line: rgba(0, 0, 0, 0.7);
-    --glass-light: rgba(255, 255, 255, 0.18);
-    --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 50%,
-                             rgba(255, 255, 255, 0) 51%);
-    --soft-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%,
-                                  rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0) 51%);
-    --bar-glow: none;
-    --shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
-    --frame-line: #3a4d5f;
-    --surface: #17212c;
-    --tile: #1c2834;
-    --head: linear-gradient(180deg, #26323e 0%, #202b36 50%, #1b252f 100%);
-    --ink: #e6eef5;
-    --ink-2: #9db0c0;
-    --grid: #2a3846;
-    --axis: #5e7284;
-    --wall: #c7d6e3;
-    --edge: #dce7f0;
-    --station: #123f4e;
-    --hilite: #1d3a56;
-    --accent: #5aa8ea;
-    --link: #7cc0f5;
-    --button: linear-gradient(180deg, #3c4855 0%, #323d49 49%, #28323d 50%, #2e3843 100%);
-    --button-hover: linear-gradient(180deg, #3e6486 0%, #355a7c 49%, #2a4a6a 50%, #315574 100%);
-    --button-line: #0e151c;
-    --button-inner: rgba(255, 255, 255, 0.08);
-    --well: #111921;
-    --tip: linear-gradient(180deg, #26323e, #1b252f);
-    --notice: #3a3216;
-    --notice-line: #8a7230;
-    --robot0: #12a8cb;
-    --robot1: #e57a00;
-    --robot2: #a07bf0;
-    --robot3: #74a818;
-    --robot4: #b6322d;
-    --robot5: #2159bf;
-    --robot6: #636508;
-    --robot7: #8f3393;
-    --on-robot2: #000000;
-    --on-robot3: #000000;
-    --on-robot5: #ffffff;
-    --on-robot7: #ffffff;
-    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'\
+/* Dark: chosen with the button, or else the browser's setting (the script in <head>). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --wallpaper: linear-gradient(180deg, #06121d 0%, #0a2840 45%, #123f5e 100%);
+  --streaks: radial-gradient(120% 55% at 88% -12%, rgba(120, 190, 255, 0.2), transparent 62%),
+             radial-gradient(80% 45% at -5% 28%, rgba(120, 190, 255, 0.08), transparent 70%);
+  --page: #0a2840;
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.07));
+  --glass-line: rgba(0, 0, 0, 0.7);
+  --glass-light: rgba(255, 255, 255, 0.18);
+  --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 50%,
+                           rgba(255, 255, 255, 0) 51%);
+  --soft-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%,
+                                rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0) 51%);
+  --bar-glow: none;
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --frame-line: #3a4d5f;
+  --surface: #17212c;
+  --tile: #1c2834;
+  --head: linear-gradient(180deg, #26323e 0%, #202b36 50%, #1b252f 100%);
+  --ink: #e6eef5;
+  --ink-2: #9db0c0;
+  --grid: #2a3846;
+  --axis: #5e7284;
+  --wall: #c7d6e3;
+  --edge: #dce7f0;
+  --station: #123f4e;
+  --hilite: #1d3a56;
+  --accent: #5aa8ea;
+  --link: #7cc0f5;
+  --button: linear-gradient(180deg, #3c4855 0%, #323d49 49%, #28323d 50%, #2e3843 100%);
+  --button-hover: linear-gradient(180deg, #3e6486 0%, #355a7c 49%, #2a4a6a 50%, #315574 100%);
+  --button-line: #0e151c;
+  --button-inner: rgba(255, 255, 255, 0.08);
+  --well: #111921;
+  --tip: linear-gradient(180deg, #26323e, #1b252f);
+  --notice: #3a3216;
+  --notice-line: #8a7230;
+  --robot0: #12a8cb;
+  --robot1: #e57a00;
+  --robot2: #a07bf0;
+  --robot3: #74a818;
+  --robot4: #b6322d;
+  --robot5: #2159bf;
+  --robot6: #636508;
+  --robot7: #8f3393;
+  --on-robot2: #000000;
+  --on-robot3: #000000;
+  --on-robot5: #ffffff;
+  --on-robot7: #ffffff;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'\
 %3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23dce7f0' stroke-width='1.5'/%3E%3C/svg%3E");
-  }
 }
 * { box-sizing: border-box; }
 html { background: var(--page); color: var(--ink); }
@@ -213,8 +226,22 @@ button, select, input { font: inherit; color: inherit; }
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
-/* The heading, on the wallpaper: who played whom. */
-.top { max-width: 1440px; margin: 0 auto; padding: 26px 24px 20px; color: var(--title); }
+/* The heading, on the wallpaper: who played whom, and the light or dark button at the right. */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 26px 24px 20px;
+  color: var(--title);
+}
+.top h1, .top .outcome { grid-column: 1; }
+.theme { grid-column: 2; grid-row: 1; align-self: start; gap: 7px; padding: 4px 12px; }
+.theme svg { flex: none; width: 15px; height: 15px; fill: currentColor; }
+:root[data-theme="dark"] .theme .to-dark, :root:not([data-theme="dark"]) .theme .to-light {
+  display: none;
+}
 .top h1 {
   display: flex;
   flex-wrap: wrap;
@@ -572,6 +599,16 @@ td a { color: var(--link); }
   <h1 id="heading">script2win</h1>
 <!-- <p class="about" id="about"></p> -->
   <p class="outcome" id="outcome"></p>
+  <button type="button" class="theme button" id="theme">
+    <span class="to-dark"><svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></span>
+    <span class="to-dark">Dark mode</span>
+    <span class="to-light"><svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1
+      2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round"/></svg></span>
+    <span class="to-light">Light mode</span>
+  </button>
 </header>
 
 <main class="empty" id="empty" hidden>
@@ -1869,8 +1906,9 @@ function showTournament(d) {
     rows.push('<tr><td>' + m.number + '</td><td class="l' + (m.winner === 0 ? ' win' : '') + '">' +
               esc(m.robots[0]) + '</td><td class="l' + (m.winner === 1 ? ' win' : '') + '">' +
               esc(m.robots[1]) + '</td><td>' + m.seed + '</td><td class="l">' + esc(result) +
-              '</td><td>' + num(m.rounds) + '</td><td class="l"><a href="' + esc(m.page) +
-              '">Watch match ' + m.number + '</a></td></tr>');
+              '</td><td>' + num(m.rounds) + '</td><td class="l"><a data-page="' + esc(m.page) +
+              '" href="' + esc(m.page) + '#theme=' + currentTheme() + '">Watch match ' +
+              m.number + '</a></td></tr>');
   });
   (d.void || []).forEach(function (m) {
     rows.push('<tr><td>' + m.number + '</td><td class="l">' + esc(m.robots[0]) +
@@ -1995,13 +2033,53 @@ window.addEventListener('resize', function () {
     ask();
   });
 });
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+/* ---- light and dark --------------------------------------------------------- */
+
+var THEME_KEY = 's2w-theme';   /* also read by the script in <head> */
+var systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+/* 'light' or 'dark' if chosen with the button, here or on another script2win page; else null. */
+function chosenTheme() {
+  try {
+    var t = localStorage.getItem(THEME_KEY);
+    return t === 'light' || t === 'dark' ? t : null;
+  } catch (e) {
+    return null;   /* storage not allowed */
+  }
+}
+
+function currentTheme() { return document.documentElement.getAttribute('data-theme'); }
+
+/*
+ * Shows the page light or dark, and draws the canvases again in its colours.
+ * Links to matches take the theme along, since pages opened from disk may not
+ * share stored settings (Firefox keeps them apart).
+ */
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  Array.prototype.forEach.call(document.querySelectorAll('a[data-page]'), function (a) {
+    a.href = a.getAttribute('data-page') + '#theme=' + theme;
+  });
   readColors();
   if (!M) return;
   layout();
   drawMarks();
   charts.forEach(drawChart);
   ask();
+}
+
+$('theme').addEventListener('click', function () {
+  var next = currentTheme() === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* kept for this page only */ }
+  /* A theme a link asked for would come back on reloading: replace it. */
+  if (/theme=/.test(location.hash))
+    try { history.replaceState(null, '', '#theme=' + next); } catch (e) { /* not allowed */ }
+  setTheme(next);
+});
+/* Until a theme is chosen or asked for, follow the browser's setting as it changes. */
+systemDark.addEventListener('change', function () {
+  if (!chosenTheme() && !/theme=/.test(location.hash))
+    setTheme(systemDark.matches ? 'dark' : 'light');
 });
 
 /* ---- start ---------------------------------------------------------------- */
