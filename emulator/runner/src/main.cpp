@@ -205,6 +205,7 @@ int main(int argc, char **argv) {
     S2wImageInputs image;
     S2wEmuConfig config;
     S2wEmu *emu;
+    int fd;
     int rc = parse_args(argc, argv, &o);
 
     if (rc != 0)    return rc;
@@ -217,10 +218,19 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* Build the flash image in a temporary file. */
+    /*
+     * Build the flash image in a temporary file, made by mkstemp() under a name
+     * no one can guess: esptool writes it by name.
+     */
     if (tmp == NULL || tmp[0] == '\0')  tmp = "/tmp";
 
-    snprintf(flash, sizeof(flash), "%s/s2w-cli-%d.bin", tmp, (int)getpid());
+    snprintf(flash, sizeof(flash), "%s/s2w-cli-XXXXXX", tmp);
+    fd = mkstemp(flash);
+    if (fd < 0) {
+        fprintf(stderr, "s2w-emu: cannot create a file in %s: %s\n", tmp, strerror(errno));
+        return 1;
+    }
+    close(fd);
     image.app_elf = o.elf;
     image.bootloader = o.bootloader;
     image.partition_table = o.partition_table;

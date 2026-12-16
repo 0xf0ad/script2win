@@ -339,12 +339,24 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-    /* One flash image per robot, removed once the emulators have their copies. */
+    /*
+     * One flash image per robot, removed once the emulators have their copies.
+     * mkstemp() makes each under a name no one can guess, so esptool, which
+     * writes it by name, cannot be sent through a link planted in /tmp.
+     */
     if (tmp == NULL || tmp[0] == '\0')   tmp = "/tmp";
     for (int i = 0; i < robots; i++) {
         S2wImageInputs image;
+        int fd;
 
-        snprintf(flash[i], sizeof flash[i], "%s/s2w-match-%d-%d.bin", tmp, (int)getpid(), i);
+        snprintf(flash[i], sizeof flash[i], "%s/s2w-match-XXXXXX", tmp);
+        fd = mkstemp(flash[i]);
+        if (fd < 0) {
+            fprintf(stderr, "s2w-match: cannot create a file in %s: %s\n", tmp, strerror(errno));
+            for (int j = 0; j < i; j++)   unlink(flash[j]);
+            return 1;
+        }
+        close(fd);
         image.app_elf = o.elves[i];
         image.bootloader = o.bootloader;
         image.partition_table = o.partition_table;

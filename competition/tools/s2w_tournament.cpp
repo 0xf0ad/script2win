@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "s2w/match/config.h"
+#include "s2w/match/json.h"
 #include "s2w/match/replay.h"
 #include "s2w/match/tournament.h"
 #include "s2w/match/viewer.h"
@@ -191,6 +192,15 @@ static int read_description(Tournament *t, char *error, size_t error_size) {
 
 /* ---- results.jsonl ----------------------------------------------------------- */
 
+/* Whether a results line was written under the old rule, when the nearer robot won. */
+static bool old_rule(const char *line, size_t len) {
+    char reason[64];
+
+    return s2w_json_get_string(s2w_json_member(s2w_json_span(line, len), "reason"), reason,
+                               sizeof reason) &&
+           (strcmp(reason, "nearer the station") == 0 || strcmp(reason, "equally near") == 0);
+}
+
 static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, bool repair) {
     std::vector<char> text;
     char path[PATH_MAX + 32];
@@ -222,8 +232,13 @@ static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, b
         at = (size_t)(end - text.data()) + 1;
         line++;
         if (!s2w_result_parse(p, (size_t)(end - p), &r) || r.number > (int)t->schedule.size()) {
-            fprintf(stderr, "s2w-tournament: %s:%d: not a result of this tournament\n", path,
-                    line);
+            if (old_rule(p, (size_t)(end - p)))
+                fprintf(stderr, "s2w-tournament: %s:%d: a result under the old rule, in which "
+                        "the robot nearer the station won when nobody arrived; play the "
+                        "tournament again in a new folder\n", path, line);
+            else
+                fprintf(stderr, "s2w-tournament: %s:%d: not a result of this tournament\n",
+                        path, line);
             return -1;
         }
         f = &t->schedule[(size_t)r.number - 1];
@@ -424,8 +439,11 @@ typedef struct Run {
     bool failed;      /* results.jsonl could not be written */
 } Run;
 
-/* Records, checks and pages one match. Fills job->state, job->result or job->error. */
-static void play(Run *run, Job *job) {
+/*
+ * Records, checks and pages one match. Fills job->result or job->error and
+ * returns PLAYED or VOID, for the caller to store in job->state under the lock.
+ */
+static int play(Run *run, Job *job) {
     const Tournament *t = run->t;
     const S2wFixture *f = job->fixture;
     S2wMatchConfig config = t->config;
@@ -453,8 +471,7 @@ static void play(Run *run, Job *job) {
     out = fopen(part, "wbe");
     if (out == NULL) {
         snprintf(job->error, sizeof job->error, "cannot write %.400s: %s", part, strerror(errno));
-        job->state = VOID;
-        return;
+        return VOID;
     }
     rc = s2w_replay_record(&config, &run->options->host, robots, t->console_max,
                            s2w_replay_write_line, out, &rr, error, sizeof error);
@@ -469,14 +486,12 @@ static void play(Run *run, Job *job) {
     if (rc != S2W_MATCH_OK) {
         unlink(part);
         snprintf(job->error, sizeof job->error, "%.590s", error);
-        job->state = VOID;
-        return;
+        return VOID;
     }
     if (run->options->verify) {
         if (s2w_replay_verify(path, &run->options->host, NULL, &vr, error, sizeof error) != 0) {
             snprintf(job->error, sizeof job->error, "could not be played again: %.550s", error);
-            job->state = VOID;
-            return;
+            return VOID;
         }
         if (!vr.same) {
             /* Keep the replay for diagnosis: playing the match again would overwrite it. */
@@ -492,8 +507,7 @@ static void play(Run *run, Job *job) {
             else
                 snprintf(job->error, sizeof job->error, "played again, it differs from line "
                          "%zu: %.500s", vr.line, vr.detail);
-            job->state = VOID;
-            return;
+            return VOID;
         }
     }
     snprintf(html, sizeof html, "%.*s.html", (int)(strlen(path) - 6), path);
@@ -502,8 +516,7 @@ static void play(Run *run, Job *job) {
                         sizeof error) != 0 ||
         write_file(html, page.data(), page.size()) != 0) {
         snprintf(job->error, sizeof job->error, "no page: %.580s", error);
-        job->state = VOID;
-        return;
+        return VOID;
     }
 
     job->result.number = f->number;
@@ -520,7 +533,7 @@ static void play(Run *run, Job *job) {
     job->result.winner = rr.outcome.winner;
     job->result.reason = rr.outcome.reason;
     job->result.world_digest = rr.world_digest;
-    job->state = PLAYED;
+    return PLAYED;
 }
 
 static void report(const Run *run, const Job *job) {
@@ -565,6 +578,7 @@ static void *worker(void *context) {
 
     for (;;) {
         Job *job;
+        int state;
 
         pthread_mutex_lock(&run->lock);
         if (run->next >= run->jobs.size() || run->failed) {
@@ -574,9 +588,10 @@ static void *worker(void *context) {
         job = &run->jobs[run->next++];
         pthread_mutex_unlock(&run->lock);
 
-        play(run, job);
+        state = play(run, job);
 
         pthread_mutex_lock(&run->lock);
+        job->state = state;
         run->done++;
         report(run, job);
         write_ready(run);

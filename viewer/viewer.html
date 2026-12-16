@@ -859,7 +859,33 @@ function parseReplay(text) {
     rounds.push(o);
   }
   if (rounds.length === 0) throw new Error('The replay has no rounds.');
+  checkNumbers(header, rounds);
   return buildModel(header, rounds, end);
+}
+
+/*
+ * Refuses a replay whose rules or rows are not the whole numbers the viewer
+ * expects: they go into the page as HTML, and headings index the compass.
+ */
+function checkNumbers(h, rounds) {
+  var report = h.columns.indexOf('report');
+  var dirs = [h.columns.indexOf('dir'), h.columns.indexOf('to_dir')];
+
+  for (var key in h.rules)
+    if (!Number.isInteger(h.rules[key])) throw new Error('The replay\'s rules are not numbers.');
+  rounds.forEach(function (o) {
+    if (!Array.isArray(o.robots) || o.robots.length !== h.robots.length)
+      throw new Error('Round ' + o.round + ' of the replay has the wrong number of robots.');
+    o.robots.forEach(function (row) {
+      var ok = Array.isArray(row) && row.length === h.columns.length &&
+               row.every(function (v, k) {
+                 return k === report ? typeof v === 'string' && /^([0-9a-f]{16})?$/.test(v)
+                                     : Number.isInteger(v);
+               }) &&
+               dirs.every(function (k) { return row[k] >= 0 && row[k] <= 3; });
+      if (!ok) throw new Error('Round ' + o.round + ' of the replay holds a value it cannot have.');
+    });
+  });
 }
 
 function buildModel(h, rounds, end) {
@@ -1388,8 +1414,9 @@ function robotPanel(r, i) {
   if (rules.battery > 0) {
     var left = v('battery'), share = Math.max(0, Math.min(1, left / rules.battery));
     html.push('<div class="meter" role="meter" aria-label="Battery" aria-valuemin="0" ' +
-              'aria-valuemax="' + rules.battery + '" aria-valuenow="' + left + '" style="--c:' +
-              robotVar(i) + '"><i style="width:' + (share * 100).toFixed(2) + '%"></i></div>');
+              'aria-valuemax="' + esc(rules.battery) + '" aria-valuenow="' + esc(left) +
+              '" style="--c:' + robotVar(i) + '"><i style="width:' +
+              (share * 100).toFixed(2) + '%"></i></div>');
     html.push('<p class="meter-text num">' + (v('empty_round') >= 0 && v('empty_round') <= r
               ? 'The battery ran out in round ' + num(v('empty_round'))
               : num(left) + ' of ' + num(rules.battery) + ' energy left') + '</p>');
@@ -1719,7 +1746,7 @@ function buildTable() {
       if (v('move') >= 0) asked.push(MOVES[v('move')] + ' (' + RESULTS[v('move_result')] + ')');
       if (v('ability') > 0)
         asked.push(ABILITIES[v('ability')] + ' (' + RESULTS[v('ability_result')] + ')');
-      cells.push('<td class="l">' + v('x') + ', ' + v('y') + ' ' +
+      cells.push('<td class="l">' + esc(v('x')) + ', ' + esc(v('y')) + ' ' +
                  DIRS[v('dir')].charAt(0).toUpperCase() + '</td><td>' + num(v('battery')) +
                  '</td><td>' + (v('ran') ? num(v('instructions')) : '') + '</td><td class="l">' +
                  esc(asked.join('; ')) + '</td>');

@@ -5,9 +5,11 @@
  */
 #include "s2w/emu/flash_image.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -90,6 +92,7 @@ int s2w_build_flash_image(const S2wImageInputs *in, const char *output, char *er
     char app_bin[PATH_MAX];
     long long size;
     int result = -1;
+    int fd;
 
     if (!is_riscv_elf(in->app_elf)) {
         report(error, error_size, "%s is not a 32-bit RISC-V ELF file", in->app_elf);
@@ -104,8 +107,18 @@ int s2w_build_flash_image(const S2wImageInputs *in, const char *output, char *er
         report(error, error_size, "bootloader is too large");
         return -1;
     }
-    /* The intermediate app image sits next to the output; always deleted. */
-    snprintf(app_bin, sizeof app_bin, "%s.app.bin", output);
+    /*
+     * The intermediate app image sits next to the output, always deleted. It is
+     * created first under a name no one can guess, so that esptool, which opens
+     * it by name, cannot be sent through a link planted in a shared folder.
+     */
+    snprintf(app_bin, sizeof app_bin, "%s.app-XXXXXX.bin", output);
+    fd = mkstemps(app_bin, 4);
+    if (fd < 0) {
+        report(error, error_size, "cannot create %s: %s", app_bin, strerror(errno));
+        return -1;
+    }
+    close(fd);
 
     {
         /* The same arguments ESP-IDF's own build passes. */

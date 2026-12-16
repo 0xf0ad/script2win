@@ -136,8 +136,8 @@ Tested on one machine with one build; not proven, and not tested across hosts
 * Replays and tournament folders from before a match nobody finished became
   a draw cannot be used with the new tools. They refuse version 1 replays,
   and `s2w-tournament` cannot finish or rank again a folder whose results
-  include such a match: it calls the line not a result of this tournament.
-  Pages already written still open.
+  include such a match: it says the result is under the old rule. Pages
+  already written still open.
 * A tournament folder can only be finished with exactly the same robots,
   firmware, seeds, settings and console limit. `--standings` lists void
   matches as not played; the reasons were printed when they were played.

@@ -484,6 +484,20 @@ static void add_system_path(S2wEmu *emu, const char *path) {
     }
 }
 
+/*
+ * Copies `path` to `out` with every ',' doubled, as QEMU needs in an option's
+ * value, so a comma in it cannot end the value; `out` must hold twice the
+ * length of `path`, plus one.
+ */
+static void option_value(const char *path, char *out) {
+    for (; *path != '\0'; path++) {
+        if (*path == ',')
+            *out++ = ',';
+        *out++ = *path;
+    }
+    *out = '\0';
+}
+
 /* Builds the command line once: an optional bwrap prefix, then QEMU. */
 static void build_command_line(S2wEmu *emu, const S2wEmuConfig *c,
                                const char *qemu, const char *rom_dir) {
@@ -496,6 +510,7 @@ static void build_command_line(S2wEmu *emu, const S2wEmuConfig *c,
     static const char *const system_paths[] = {
         "/usr", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/etc/ld.so.conf",
         "/etc/ld.so.conf.d", "/nix/store", "/gnu/store", NULL};
+    char work[2 * PATH_MAX]; /* emu->work, as a -drive value */
 
     /*
      * bwrap: new namespaces (so no network), dies with us, empty environment,
@@ -531,10 +546,11 @@ static void build_command_line(S2wEmu *emu, const S2wEmuConfig *c,
     add_argf(emu, "%" PRIu64, c->seed);
     /* The guest clock follows virtual time, never the host's. */
     add_args(emu, "-rtc", "base=2000-01-01,clock=vm", "-drive", NULL);
-    /* Our private copies of flash and eFuse. */
-    add_argf(emu, "file=%s/flash.bin,if=mtd,format=raw", emu->work);
+    /* Our private copies of flash and eFuse, in a folder that may come from $TMPDIR. */
+    option_value(emu->work, work);
+    add_argf(emu, "file=%s/flash.bin,if=mtd,format=raw", work);
     add_arg(emu, "-drive");
-    add_argf(emu, "file=%s/efuse.bin,if=none,format=raw,id=efuse", emu->work);
+    add_argf(emu, "file=%s/efuse.bin,if=none,format=raw,id=efuse", work);
     /* QEMU's own seccomp filter, whether or not bwrap is used. */
     add_args(emu, "-global", "driver=nvram.esp32c3.efuse,property=drive,value=efuse", "-sandbox",
                   "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny", NULL);
