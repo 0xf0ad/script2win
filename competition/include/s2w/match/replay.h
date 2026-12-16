@@ -26,7 +26,8 @@
 
 #include "s2w/match/match.h"
 
-#define S2W_REPLAY_VERSION 1
+/* 2: a match nobody finishes is a draw; in version 1 the nearest robot won. */
+#define S2W_REPLAY_VERSION 2
 #define S2W_NAME_MAX 32
 
 /* The sink asked to stop (s2w_replay_record()). */

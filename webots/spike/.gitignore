@@ -1,0 +1,4 @@
+# built and written by spike.sh and Webots
+/controllers/spike_director/spike_director
+/out/
+/worlds/.spike.*

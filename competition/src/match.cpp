@@ -405,7 +405,6 @@ const S2wMatchConfig *s2w_match_settings(const S2wMatch *m) {
 void s2w_match_outcome(const S2wWorld *w, S2wOutcome *o) {
     std::vector<int> distance;
     int64_t best_round = -1;
-    int best_path = -1;
     int count = 0;
 
     s2w_maze_distances(&w->maze, w->maze.station.x, w->maze.station.y, &distance);
@@ -420,33 +419,25 @@ void s2w_match_outcome(const S2wWorld *w, S2wOutcome *o) {
         if (r->finished_round >= 0 && (best_round < 0 || r->finished_round < best_round))
             best_round = r->finished_round;
     }
-    for (int i = 0; i < w->robot_count; i++) {
-        const S2wRobot *r = &w->robot[i];
-
-        if (best_round >= 0 ? r->finished_round != best_round
-                            : best_path >= 0 && o->path_left[i] > best_path)
-            continue;
-        if (best_round < 0 && (best_path < 0 || o->path_left[i] < best_path)) {
-            best_path = o->path_left[i];
-            count = 0;
-        }
-        o->winner = i;
-        count++;
+    if (best_round < 0) {
+        o->reason = S2W_OUTCOME_NOBODY_ARRIVED;
+        return;
     }
-    if (best_round >= 0)
-        o->reason = count == 1 ? S2W_OUTCOME_ARRIVED_FIRST : S2W_OUTCOME_SAME_ROUND;
-    else
-        o->reason = count == 1 ? S2W_OUTCOME_NEARER : S2W_OUTCOME_EQUALLY_NEAR;
+    for (int i = 0; i < w->robot_count; i++)
+        if (w->robot[i].finished_round == best_round) {
+            o->winner = i;
+            count++;
+        }
+    o->reason = count == 1 ? S2W_OUTCOME_ARRIVED_FIRST : S2W_OUTCOME_SAME_ROUND;
     if (count != 1)
         o->winner = -1;
 }
 
 const char *s2w_outcome_reason_name(S2wOutcomeReason reason) {
     switch (reason) {
-    case S2W_OUTCOME_ARRIVED_FIRST: return "arrived first";
-    case S2W_OUTCOME_SAME_ROUND:    return "arrived in the same round";
-    case S2W_OUTCOME_NEARER:        return "nearer the station";
-    case S2W_OUTCOME_EQUALLY_NEAR:  return "equally near";
+    case S2W_OUTCOME_ARRIVED_FIRST:  return "arrived first";
+    case S2W_OUTCOME_SAME_ROUND:     return "arrived in the same round";
+    case S2W_OUTCOME_NOBODY_ARRIVED: return "nobody arrived";
     }
     return "?";
 }

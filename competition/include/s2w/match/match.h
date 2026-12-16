@@ -128,10 +128,10 @@ const S2wMatchConfig *s2w_match_settings(const S2wMatch *match);
 typedef enum {
     S2W_OUTCOME_ARRIVED_FIRST = 0, /* the winner reached the station before the others */
     S2W_OUTCOME_SAME_ROUND = 1,    /* a draw: the first to arrive did so in the same round */
-    S2W_OUTCOME_NEARER = 2,        /* nobody arrived: the winner had the shortest path left */
-    S2W_OUTCOME_EQUALLY_NEAR = 3,  /* a draw: nobody arrived, and the shortest path left is
-                                      shared */
+    S2W_OUTCOME_NOBODY_ARRIVED = 2 /* a draw: no robot reached the station */
 } S2wOutcomeReason;
+
+#define S2W_OUTCOME_REASONS 3
 
 typedef struct S2wOutcome {
     int winner;                    /* a robot, or -1 for a draw */
@@ -141,15 +141,15 @@ typedef struct S2wOutcome {
 
 /*
  * Who won, by the competition's rule: the first robot to reach the station
- * wins; if several arrive first in the same round, it is a draw. If nobody
- * arrives, the robot with the shortest path left to the station (through
- * the maze, from the cell it is in or leaving) wins, and a shared shortest
- * path is a draw. With one robot, it is the winner unless it is a draw by
- * these rules, which cannot happen; the result only means something with two.
+ * wins; if several arrive first in the same round, it is a draw, and if
+ * nobody arrives, it is a draw too, however near the robots came. The path
+ * left to the station (through the maze, from the cell a robot is in or
+ * leaving) is recorded but decides nothing. With one robot, it wins if it
+ * arrives; the result only means something with two.
  */
 void s2w_match_outcome(const S2wWorld *world, S2wOutcome *outcome);
 
-/* "arrived first", "arrived in the same round", "nearer the station", "equally near". */
+/* "arrived first", "arrived in the same round", "nobody arrived". */
 const char *s2w_outcome_reason_name(S2wOutcomeReason reason);
 
 /* Per-robot counters. Energy is in the world: s2w_match_world(m)->robot[i].energy. */

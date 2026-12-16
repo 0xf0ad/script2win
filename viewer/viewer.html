@@ -849,8 +849,8 @@ function parseReplay(text) {
     throw new Error('This is not a replay: its first line is not JSON.');
   }
   if (header.format !== 's2w-replay') throw new Error('This is not a script2win replay.');
-  if (header.version !== 1)
-    throw new Error('This replay is version ' + header.version + '; this viewer reads version 1.');
+  if (header.version !== 2)
+    throw new Error('This replay is version ' + header.version + '; this viewer reads version 2.');
   for (var i = 1; i < lines.length; i++) {
     var o;
     try { o = JSON.parse(lines[i]); } catch (e) { break; }   /* a recording cut short */
@@ -1022,13 +1022,10 @@ function outcomeText(m) {
   if (e.reason === 'arrived in the same round')
     return (w >= 0 ? name(w) + ' wins' : 'A draw') + ': both reached the station in round ' +
            num(e.finished[0]) + '.';
-  if (e.reason === 'nearer the station' && w >= 0)
-    return name(w) + ' wins: neither robot reached the station in ' + num(e.rounds) +
-           ' rounds, and it was nearer, ' + plural(e.path_left[w], 'cell', 'cells') +
-           ' away against ' + num(e.path_left[other]) + '.';
-  if (e.reason === 'equally near')
-    return 'A draw: neither robot reached the station in ' + num(e.rounds) +
-           ' rounds, and both were ' + plural(e.path_left[0], 'cell', 'cells') + ' away.';
+  if (e.reason === 'nobody arrived')
+    return 'A draw: neither robot reached the station in ' + num(e.rounds) + ' rounds (' +
+           name(0) + ' was ' + plural(e.path_left[0], 'cell', 'cells') + ' away, ' + name(1) +
+           ' ' + num(e.path_left[1]) + ').';
   return (w >= 0 ? name(w) + ' wins' : 'A draw') + ': ' + e.reason + '.';
 }
 
@@ -1052,16 +1049,8 @@ function crowdOutcome(m) {
     return 'A draw: ' + listed(tied.map(nameOf)) + ' reached the station together, in round ' +
            num(best) + '.';
   }
-  best = Math.min.apply(null, e.path_left);
-  if (e.reason === 'nearer the station' && w >= 0)
-    return name(w) + ' wins: no robot reached the station in ' + num(e.rounds) +
-           ' rounds, and it was nearest, ' + plural(best, 'cell', 'cells') + ' away.';
-  if (e.reason === 'equally near') {
-    tied = all.filter(function (j) { return e.path_left[j] === best; });
-    return 'A draw: no robot reached the station in ' + num(e.rounds) + ' rounds, and ' +
-           listed(tied.map(nameOf)) + ' were nearest, ' + plural(best, 'cell', 'cells') +
-           ' away.';
-  }
+  if (e.reason === 'nobody arrived')
+    return 'A draw: no robot reached the station in ' + num(e.rounds) + ' rounds.';
   return (w >= 0 ? name(w) + ' wins' : 'A draw') + ': ' + e.reason + '.';
 }
 

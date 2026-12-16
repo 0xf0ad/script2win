@@ -1,0 +1,67 @@
+#VRML_SIM R2027a utf8
+# template language: javascript
+# The broadcast station, for the worlds s2w-webots writes: a gold pad on its
+# cell, a mast and a glowing beacon. Its sizes follow the maze's cell.
+
+PROTO S2wStation [
+  field SFVec3f translation 0 0 0
+  field SFFloat cellSize    0.2 # the maze's cell, in metres
+]
+{
+  %<
+    const cell = fields.cellSize.value;
+    const pad = 0.02 * cell;
+    const mast = 0.55 * cell;
+  >%
+  Pose {
+    translation IS translation
+    children [
+      Pose {
+        translation 0 0 %<= pad / 2 >%
+        children [
+          Shape {
+            appearance DEF GOLD PBRAppearance {
+              baseColor 0.88 0.66 0
+              roughness 0.4
+              metalness 0
+            }
+            geometry Cylinder {
+              height %<= pad >%
+              radius %<= 0.4 * cell >%
+              subdivision 48
+            }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0 %<= mast / 2 >%
+        children [
+          Shape {
+            appearance USE GOLD
+            geometry Cylinder {
+              height %<= mast >%
+              radius %<= 0.03 * cell >%
+            }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0 %<= mast + 0.04 * cell >%
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor 1 0.8 0.2
+              roughness 0.3
+              metalness 0
+              emissiveColor 1 0.7 0
+            }
+            geometry Sphere {
+              radius %<= 0.07 * cell >%
+              subdivision 3
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

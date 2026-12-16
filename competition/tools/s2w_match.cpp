@@ -267,9 +267,13 @@ static void print_abilities(const S2wRobot *r) {
     if (any)   printf("\n");
 }
 
-/* Appends a replay line; false (and a message) if the file cannot be written. */
+/*
+ * Appends a replay line and flushes it, so that a reader following the file
+ * while the match runs (s2w-webots --follow) gets each line as soon as its
+ * round is played; false (and a message) if the file cannot be written.
+ */
 static bool record(FILE *f, const std::vector<char> *line, const char *path) {
-    if (f == NULL || fwrite(line->data(), 1, line->size(), f) == line->size())
+    if (f == NULL || (fwrite(line->data(), 1, line->size(), f) == line->size() && fflush(f) == 0))
         return true;
     fprintf(stderr, "s2w-match: cannot write %s\n", path);
     return false;
@@ -283,7 +287,7 @@ static void print_outcome(const S2wWorld *w) {
         printf("robot %d wins (%s", o.winner, s2w_outcome_reason_name(o.reason));
     else
         printf("a draw (%s", s2w_outcome_reason_name(o.reason));
-    if (o.reason == S2W_OUTCOME_NEARER || o.reason == S2W_OUTCOME_EQUALLY_NEAR) {
+    if (o.reason == S2W_OUTCOME_NOBODY_ARRIVED) {
         printf(":");
         for (int i = 0; i < w->robot_count; i++)
             printf(" %d%s", o.path_left[i], i + 2 < w->robot_count ? ","

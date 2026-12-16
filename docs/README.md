@@ -3,15 +3,16 @@
 script2win runs real ESP32-C3 firmware in a patched QEMU and lets it drive a
 robot through a maze. Every robot gets the same instruction budget each round,
 the same battery and the same prices, and the first to reach the station wins.
-The thirteen documents here explain how that works, how to write a robot, how to
-run matches and tournaments, and how far the results can be trusted. This page
-says what each one covers and where to start.
+The fourteen documents here explain how that works, how to write a robot, how
+to run and watch matches and tournaments, and how far the results can be
+trusted. This page says what each one covers and where to start.
 
 ## Where to start
 
 | To | Read |
 |---|---|
 | build everything and watch a match | [building](building.md), then [replay](replay.md#watching) |
+| watch a match in 3D, live, or as a movie | [webots](webots.md) |
 | write a robot | [firmware-sdk](firmware-sdk.md), [energy](energy.md), [abilities](abilities.md), and the rules in [simulator](simulator.md#rules) |
 | run matches and tournaments | [building](building.md), [configuration](configuration.md), [replay](replay.md), [tournament](tournament.md) |
 | tune the abilities | [abilities](abilities.md), [ability-analysis](ability-analysis.md), [configuration](configuration.md#keys) |
@@ -26,7 +27,7 @@ documents follow them.
 |---|---|---|---|
 | Emulator | `emulator/` | runs one firmware for an exact number of instructions and carries the bytes of its UART1; knows nothing about mazes | [qemu-research](qemu-research.md), [architecture](architecture.md) |
 | World | `simulator/` | the maze, the robots, their sensors, batteries and abilities, and the rules; knows nothing about QEMU | [simulator](simulator.md), [energy](energy.md), [abilities](abilities.md) |
-| Competition | `competition/`, `viewer/` | joins the two: plays matches, reads the settings, records and checks replays, runs tournaments | [configuration](configuration.md), [replay](replay.md), [tournament](tournament.md) |
+| Competition | `competition/`, `viewer/`, `webots/` | joins the two: plays matches, reads the settings, records and checks replays, runs tournaments, shows matches in a browser or in Webots | [configuration](configuration.md), [replay](replay.md), [tournament](tournament.md), [webots](webots.md) |
 
 Robot firmware sees none of this, only the SDK, `robot.h`
 ([firmware-sdk](firmware-sdk.md)).
@@ -42,8 +43,7 @@ Robot firmware sees none of this, only the SDK, `robot.h`
 3. The world applies every robot's requests together, judging them all on the
    state at the start of the round, and charges each battery.
 4. The match ends when no robot can still arrive, or after 2,000 rounds. The
-   first robot to reach the station wins; if none does, the one with the
-   shorter path left.
+   first robot to reach the station wins; if none does, it is a draw.
 
 The robots of a round run at the same time, each in its own QEMU process. The
 match comes out the same as when they run one after another, because nothing
@@ -186,8 +186,20 @@ Recording a match, checking it, and watching it.
   panel per robot, events, a timeline, battery and instruction charts, and
   console output.
 * The file format, line by line.
-* Who wins a match: the first to the station; if nobody arrives, the one with
-  the shorter path left.
+* Who wins a match: the first to the station; if nobody arrives, it is a
+  draw.
+
+### [Watching a match in 3D with Webots](webots.md)
+
+An optional way to watch: the match in the Webots robot simulator, which
+only shows it.
+
+* Setting Webots up, and `s2w-webots`, which turns a replay into a Webots
+  world whose director plays it, with the viewer's marks for abilities and
+  readings, labels and keys.
+* Following a match while `s2w-match` is still playing it, and recording a
+  match as an MP4 movie or an HTML5 animation.
+* How the director checks itself, and how it works.
 
 ### [Tournaments and the leaderboard](tournament.md)
 
@@ -234,7 +246,7 @@ The claim that the same inputs give the same match, and the evidence for it.
 
 What is known not to work, not modelled, or not tested, by area: fidelity,
 determinism, security, operation, matches and the SDK, energy, abilities,
-replays and tournaments, and the world. For example, instructions are counted
+replays and tournaments, Webots, and the world. For example, instructions are counted
 rather than cycles, QEMU is not a hardened security boundary, a replay does not
 record the QEMU build it was played with, and tournaments play two-robot
 matches only. Read it before relying on a result.
@@ -272,6 +284,7 @@ most.
 | What can every setting be set to? | [configuration](configuration.md#keys) |
 | Who wins a match? | [replay](replay.md#who-wins) |
 | What is in a replay file? | [replay](replay.md#the-file) |
+| Can I watch a match while it is played? | [webots](webots.md#following-a-match-as-it-is-played) |
 | How does a tournament rank robots? | [tournament](tournament.md#the-ranking) |
 | Is an ability overused? | [ability-analysis](ability-analysis.md) |
 | Why did QEMU have to be patched? | [qemu-research](qemu-research.md), [architecture](architecture.md#why-patch-qemu) |

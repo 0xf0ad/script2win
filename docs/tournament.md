@@ -55,8 +55,8 @@ each start once. *n* robots on *s* seeds play *n*(*n* − 1)·*s* matches, 60 fo
 ## The ranking
 
 A win is worth 3 points, a draw 1, a loss 0. Who wins a match is decided by
-the rule in [replay.md](replay.md#who-wins): the first to reach the station,
-or else the one with the shorter path left. Robots level on points are ordered
+the rule in [replay.md](replay.md#who-wins): the first to reach the station;
+if neither arrives, it is a draw. Robots level on points are ordered
 by more arrivals, then the earlier mean arrival round (over the matches in
 which they arrived), then the lower mean energy used per match, then the name,
 so the order is never left to chance.

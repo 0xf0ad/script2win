@@ -153,7 +153,7 @@ static int read_end(const char *path, size_t line, S2wJsonSpan l, Reading *r, ch
     S2wJsonSpan stats[S2W_MAX_ROBOTS];
     int64_t rounds, winner;
     int64_t arrived[S2W_MAX_ROBOTS], path_left[S2W_MAX_ROBOTS];
-    int64_t first = -1, nearest = -1;
+    int64_t first = -1;
     bool ahead[S2W_MAX_ROBOTS] = {false};
     int tied = 0, best = -1;
 
@@ -188,17 +188,18 @@ static int read_end(const char *path, size_t line, S2wJsonSpan l, Reading *r, ch
         e->rounds = (uint32_t)(arrived[i] >= 0 ? arrived[i] : rounds);
         if (arrived[i] >= 0 && (first < 0 || arrived[i] < first))
             first = arrived[i];
-        if (nearest < 0 || path_left[i] < nearest)
-            nearest = path_left[i];
     }
-    /* The robots the rule puts first, as s2w_match_outcome() does: one wins, more draw. */
+    /*
+     * The robots the rule puts first, as s2w_match_outcome() does: the first to
+     * arrive wins, several arriving first draw, and if nobody arrived all draw.
+     */
     for (int i = 0; i < r->robots; i++)
-        if (first >= 0 ? arrived[i] == first : path_left[i] == nearest) {
+        if (first < 0 || arrived[i] == first) {
             ahead[i] = true;
             tied++;
             best = i;
         }
-    if (winner >= 0 ? tied != 1 || best != winner : tied < 2)
+    if (first >= 0 && tied == 1 ? winner != best : winner != -1)
         return bad(error, size, path, line, "the winner does not follow from the result");
     for (int i = 0; i < r->robots; i++)
         r->entry[i].score = ahead[i] ? 1.0 / tied : 0.0;

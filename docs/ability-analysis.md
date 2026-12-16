@@ -113,7 +113,7 @@ the ability, less its rate in the matches in which it did not. The
 `difference` is the mean of these over the robots that did both, each weighted
 by used × unused ÷ (used + unused) of its matches, so that robots with many
 matches both ways count most. A win scores 1, a loss 0, and a draw among *k*
-robots 1/*k* each. Differences are in percentage points: +10.0 means 10 more
+robots 1/*k* each; when nobody arrives, all the robots draw. Differences are in percentage points: +10.0 means 10 more
 wins in 100 matches.
 
 | Column | |

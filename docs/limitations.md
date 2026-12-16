@@ -133,11 +133,52 @@ Tested on one machine with one build; not proven, and not tested across hosts
 * Tournaments are round robins of two-robot matches; matches of more robots
   are played with `s2w-match` only. No rating carries from one tournament to
   the next.
+* Replays and tournament folders from before a match nobody finished became
+  a draw cannot be used with the new tools. They refuse version 1 replays,
+  and `s2w-tournament` cannot finish or rank again a folder whose results
+  include such a match: it calls the line not a result of this tournament.
+  Pages already written still open.
 * A tournament folder can only be finished with exactly the same robots,
   firmware, seeds, settings and console limit. `--standings` lists void
   matches as not played; the reasons were printed when they were played.
 * The leaderboard shows seeds as JavaScript numbers, exact up to 2^53; the
   files hold them exactly.
+
+## Webots
+
+Watching matches in Webots ([webots.md](webots.md)) is optional, and nothing
+about a match depends on it.
+
+* It has been tried only on NixOS, from Cyberbotics' R2027a tarball in an FHS
+  shell, with an Intel UHD 620 and with software rendering under `xvfb-run`.
+  Other distributions, the `.deb`, the Docker image and other graphics cards
+  were not tried.
+* Webots only shows a replay. Whether it draws the same frames twice was not
+  tested; no result depends on it.
+* The keys were not tried by hand in a Webots window. The director's playing,
+  marks, following and recording were checked in batch mode and in pictures
+  and movies.
+* Lines the viewer draws dashed or dotted are solid or faint in Webots, and
+  thin ones, such as the square round a robot a hacker found, are hard to see
+  in a small view. Once, a ring's previous size showed faintly for a frame.
+* Large mazes and eight robots were checked without rendering only; how fast
+  a graphics card draws them was not measured. Software rendering is slow.
+* Following a match, the director cannot tell that `s2w-match` has stopped
+  without writing its last line, as when a match is void or killed: it waits
+  at the newest round. It notices a new match recorded over the file while it
+  follows only if the file is then shorter than what it has read; when it
+  starts, it refuses any replay other than the one its world was made from.
+* The example robots play several hundred rounds a second, faster than
+  Webots starts, so following them mostly lets you start watching before the
+  match ends.
+* A movie takes about as long to record as its film with a graphics card, and
+  about ten times as long with software rendering.
+* An animation loads Webots' web player from cyberbotics.com and must be
+  served over HTTP, so, unlike the viewer, it does not work offline or from
+  disk. It has no labels, because Webots would store their font's full path,
+  which names your home folder, in it.
+* A project points at its replay by full path, and holds a 1.3 MB copy of the
+  director; moving the replay means writing the project again.
 
 ## World simulator
 

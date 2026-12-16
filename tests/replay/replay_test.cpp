@@ -198,7 +198,7 @@ static void put(S2wWorld *w, const std::vector<int> *distance, int i, int cells)
     FAIL("no cell %d from the station", cells);
 }
 
-TEST(the_first_to_arrive_wins_else_the_nearer) {
+TEST(the_first_to_arrive_wins_and_nobody_arriving_is_a_draw) {
     S2wWorld w;
     std::vector<int> distance;
     S2wOutcome o;
@@ -220,22 +220,22 @@ TEST(the_first_to_arrive_wins_else_the_nearer) {
     s2w_match_outcome(&w, &o);
     CHECK_EQ(o.winner, -1);
     CHECK_EQ(o.reason, S2W_OUTCOME_SAME_ROUND);
-    /* Nobody arrives: the shorter path left wins, not the straight-line distance. */
+    /* Nobody arrives: a draw, however much nearer one is; the paths left are kept. */
     put(&w, &distance, 0, 5);
     put(&w, &distance, 1, 3);
     s2w_match_outcome(&w, &o);
-    CHECK_EQ(o.winner, 1);
-    CHECK_EQ(o.reason, S2W_OUTCOME_NEARER);
+    CHECK_EQ(o.winner, -1);
+    CHECK_EQ(o.reason, S2W_OUTCOME_NOBODY_ARRIVED);
     CHECK_EQ(o.path_left[0], 5);
     CHECK_EQ(o.path_left[1], 3);
+    CHECK(strcmp(s2w_outcome_reason_name(o.reason), "nobody arrived") == 0);
     put(&w, &distance, 1, 5);
     s2w_match_outcome(&w, &o);
     CHECK_EQ(o.winner, -1);
-    CHECK_EQ(o.reason, S2W_OUTCOME_EQUALLY_NEAR);
-    CHECK(strcmp(s2w_outcome_reason_name(o.reason), "equally near") == 0);
+    CHECK_EQ(o.reason, S2W_OUTCOME_NOBODY_ARRIVED);
 }
 
-TEST(among_more_robots_the_first_alone_wins_else_the_nearest_alone) {
+TEST(among_more_robots_the_first_alone_wins_and_nobody_arriving_is_a_draw) {
     S2wWorld w;
     std::vector<int> distance;
     S2wOutcome o;
@@ -254,18 +254,15 @@ TEST(among_more_robots_the_first_alone_wins_else_the_nearest_alone) {
     CHECK_EQ(o.winner, 2);
     CHECK_EQ(o.reason, S2W_OUTCOME_ARRIVED_FIRST);
     CHECK_EQ(o.path_left[0], 6);
-    /* Nobody arrives: the nearest alone wins; two as near draw. */
+    /* Nobody arrives: a draw, though robot 2 is nearest, alone. */
     put(&w, &distance, 1, 4);
     put(&w, &distance, 2, 3);
     put(&w, &distance, 3, 5);
     s2w_match_outcome(&w, &o);
-    CHECK_EQ(o.winner, 2);
-    CHECK_EQ(o.reason, S2W_OUTCOME_NEARER);
-    put(&w, &distance, 1, 3);
-    s2w_match_outcome(&w, &o);
     CHECK_EQ(o.winner, -1);
-    CHECK_EQ(o.reason, S2W_OUTCOME_EQUALLY_NEAR);
-    CHECK(o.path_left[1] == 3 && o.path_left[2] == 3 && o.path_left[3] == 5);
+    CHECK_EQ(o.reason, S2W_OUTCOME_NOBODY_ARRIVED);
+    CHECK(o.path_left[0] == 6 && o.path_left[1] == 4 && o.path_left[2] == 3 &&
+          o.path_left[3] == 5);
 }
 
 /* ---- tournaments -------------------------------------------------------- */
@@ -306,9 +303,9 @@ static S2wMatchResult result(int number, const char *a, const char *b, int winne
     snprintf(r.robot[1], sizeof r.robot[1], "%s", b);
     r.rounds = 100;
     r.winner = winner;
-    r.reason = fa >= 0 || fb >= 0 ? (winner >= 0 ? S2W_OUTCOME_ARRIVED_FIRST
-                                                 : S2W_OUTCOME_SAME_ROUND)
-                                  : (winner >= 0 ? S2W_OUTCOME_NEARER : S2W_OUTCOME_EQUALLY_NEAR);
+    r.reason = fa < 0 && fb < 0 ? S2W_OUTCOME_NOBODY_ARRIVED
+               : winner >= 0      ? S2W_OUTCOME_ARRIVED_FIRST
+                                  : S2W_OUTCOME_SAME_ROUND;
     r.finished[0] = fa;
     r.finished[1] = fb;
     r.path_left[0] = fa >= 0 ? 0 : 4;
@@ -334,7 +331,7 @@ TEST(results_lines_read_back_and_bad_ones_are_refused) {
     CHECK(strcmp(back.robot[0], "alpha") == 0 && strcmp(back.robot[1], "beta.2") == 0);
     CHECK_EQ(back.rounds, 100);
     CHECK_EQ(back.winner, -1);
-    CHECK_EQ(back.reason, S2W_OUTCOME_EQUALLY_NEAR);
+    CHECK_EQ(back.reason, S2W_OUTCOME_NOBODY_ARRIVED);
     CHECK_EQ(back.finished[0], -1);
     CHECK_EQ(back.path_left[0], 4);
     CHECK_EQ(back.path_left[1], INT_MAX);
@@ -342,11 +339,21 @@ TEST(results_lines_read_back_and_bad_ones_are_refused) {
     CHECK_EQ(back.energy_used[1], 7);
     CHECK_EQ(back.world_digest, 0x0123456789abcdefULL);
     CHECK(strcmp(back.replay, r.replay) == 0);
-    /* Cut short, a reason it does not know, a name it would not accept. */
+    /* Cut short, a reason it does not know (the old rule's included), a name it would not
+       accept. */
     CHECK(!s2w_result_parse(line.data(), line.size() / 2, &back));
     bad = line;
-    memcpy(strstr(bad.data(), "equally near"), "equally fair", 12);
+    memcpy(strstr(bad.data(), "nobody arrived"), "nobody arrives", 14);
     CHECK(!s2w_result_parse(bad.data(), bad.size(), &back));
+    {
+        size_t at = (size_t)(strstr(line.data(), "nobody arrived") - line.data());
+        const char *old = "equally near";
+
+        bad = line;
+        bad.erase(bad.begin() + (long)at, bad.begin() + (long)at + 14);
+        bad.insert(bad.begin() + (long)at, old, old + strlen(old));
+        CHECK(!s2w_result_parse(bad.data(), bad.size(), &back));
+    }
     bad = line;
     memcpy(strstr(bad.data(), "beta.2"), "beta/2", 6);
     CHECK(!s2w_result_parse(bad.data(), bad.size(), &back));
@@ -578,7 +585,7 @@ static void small_replay(const char *path, const char *end, const char *after = 
     std::vector<char> text;
     char buf[256];
 
-    append(&text, "{\"format\":\"s2w-replay\",\"version\":1,\"settings\":\"seed = 1\\n\","
+    append(&text, "{\"format\":\"s2w-replay\",\"version\":2,\"settings\":\"seed = 1\\n\","
                   "\"robots\":[");
     snprintf(buf, sizeof buf, "{\"name\":\"a\",\"firmware\":\"a.elf\",\"sha256\":\"%s\"},"
              "{\"name\":\"b\",\"firmware\":\"b.elf\",\"sha256\":\"%s\"}],\"abilities\":[",
@@ -657,12 +664,12 @@ TEST(ability_use_is_read_from_a_replay) {
     CHECK(e[0].score == 0 && e[1].score == 1);
     CHECK(e[0].rounds == 3 && e[1].rounds == 2); /* b's rounds end when it arrives */
 
-    /* Nobody arrived and both are as near: a draw. */
+    /* Nobody arrived: a draw, though b was nearer. */
     small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":-1,\"finished\":[-1,-1],"
-                       "\"path_left\":[4,4],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
+                       "\"path_left\":[4,2],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
                        "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
     e.clear();
-    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) == 0);
+    CHECK_MSG(s2w_ability_read_replay(path, &e, &key, error, sizeof error) == 0, "%s", error);
     CHECK(e[0].score == 0.5 && e[1].score == 0.5);
 
     /* Nothing is appended from a replay that cannot be counted. */
@@ -674,12 +681,18 @@ TEST(ability_use_is_read_from_a_replay) {
     CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
           S2W_ABILITY_BAD_REPLAY);
     CHECK_MSG(strstr(error, "line 7") != NULL, "%s", error);
-    /* A winner the result does not give. */
+    /* A winner the result does not give, such as the nearer robot when nobody arrived. */
     small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":0,\"finished\":[-1,2],"
                        "\"path_left\":[4,0],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
                        "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
     CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
           S2W_ABILITY_BAD_REPLAY);
+    small_replay(path, "{\"end\":true,\"rounds\":3,\"winner\":1,\"finished\":[-1,-1],"
+                       "\"path_left\":[4,2],\"world\":\"0\",\"stats\":[{\"used\":[1,0,0,0],"
+                       "\"landed\":[1,0,0,0]},{\"used\":[0,0,0,1],\"landed\":[0,0,0,1]}]}");
+    CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
+          S2W_ABILITY_BAD_REPLAY);
+    CHECK_MSG(strstr(error, "winner does not follow") != NULL, "%s", error);
     write_text(path, "{\"match\":1,\"seed\":4}\n", 21);
     CHECK(s2w_ability_read_replay(path, &e, &key, error, sizeof error) ==
           S2W_ABILITY_NOT_A_REPLAY);
@@ -1083,8 +1096,8 @@ static const TestCase tests[] = {
     TEST_ENTRY(json_numbers_and_digests_read_back),
     TEST_ENTRY(json_reader_finds_members_and_refuses_bad_text),
     TEST_ENTRY(sha256_matches_the_standard_vectors),
-    TEST_ENTRY(the_first_to_arrive_wins_else_the_nearer),
-    TEST_ENTRY(among_more_robots_the_first_alone_wins_else_the_nearest_alone),
+    TEST_ENTRY(the_first_to_arrive_wins_and_nobody_arriving_is_a_draw),
+    TEST_ENTRY(among_more_robots_the_first_alone_wins_and_nobody_arriving_is_a_draw),
     TEST_ENTRY(the_schedule_pairs_everyone_on_every_seed_in_both_slots),
     TEST_ENTRY(results_lines_read_back_and_bad_ones_are_refused),
     TEST_ENTRY(standings_rank_by_points_then_each_tie_break),

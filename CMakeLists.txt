@@ -79,6 +79,7 @@ endif()
 add_subdirectory(emulator)
 add_subdirectory(simulator)
 add_subdirectory(competition)
+add_subdirectory(webots)
 
 include(CTest)
 if(BUILD_TESTING)

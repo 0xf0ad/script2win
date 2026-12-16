@@ -175,10 +175,11 @@ bool s2w_result_parse(const char *line, size_t len, S2wMatchResult *r) {
         !s2w_json_get_hex64(s2w_json_member(o, "world"), &r->world_digest) ||
         !s2w_json_get_string(s2w_json_member(o, "replay"), r->replay, sizeof r->replay))
         return false;
-    for (k = 0; k < 4; k++)
+    for (k = 0; k < S2W_OUTCOME_REASONS; k++)
         if (strcmp(reason, s2w_outcome_reason_name((S2wOutcomeReason)k)) == 0)
             break;
-    if (k == 4 || !s2w_entrant_name_ok(r->robot[0]) || !s2w_entrant_name_ok(r->robot[1]))
+    if (k == S2W_OUTCOME_REASONS || !s2w_entrant_name_ok(r->robot[0]) ||
+        !s2w_entrant_name_ok(r->robot[1]))
         return false;
     r->number = (int)number;
     r->seed = (uint64_t)seed;

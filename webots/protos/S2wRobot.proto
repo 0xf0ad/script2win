@@ -1,0 +1,102 @@
+#VRML_SIM R2027a utf8
+# template language: javascript
+# A script2win robot, for the worlds s2w-webots writes: a disc in its slot's
+# colour, with a nose at the front (+X) and its slot number on top, both in a
+# colour that reads on the disc. It has no controller and no physics: the
+# director moves it as the replay says. Its sizes follow the maze's cell.
+
+PROTO S2wRobot [
+  field SFVec3f    translation 0 0 0
+  field SFRotation rotation    0 0 1 0
+  field SFString   name        "robot"
+  field SFInt32    slot        0              # the number on top, 0 to 9
+  field SFColor    color       0 0.502 0.6118 # the disc
+  field SFColor    markColor   0 0 0          # the nose and the number
+  field SFFloat    cellSize    0.2            # the maze's cell, in metres
+]
+{
+  %<
+    const cell = fields.cellSize.value;
+    const radius = 0.3 * cell;
+    const height = 0.2 * cell;
+    const mark = 0.012 * cell; // how thick the nose and the number are
+    const top = height + mark / 2;
+
+    // The number as seven segments, a to g, in a box `tall` along +X (its
+    // up, so it reads upright when the robot faces away from the camera) and
+    // `wide` along -Y (its right), behind the nose.
+    const tall = 0.9 * radius;
+    const wide = 0.5 * radius;
+    const bar = 0.1 * radius;
+    const shift = -0.15 * radius;
+    const digits = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc',
+                    'abcdefg', 'abcdfg'];
+    // Each segment: its centre (u to the right, v up) and whether it lies flat along u.
+    const segment = {
+      a: [0, tall / 2 - bar / 2, true],
+      g: [0, 0, true],
+      d: [0, -tall / 2 + bar / 2, true],
+      f: [-wide / 2 + bar / 2, tall / 4, false],
+      b: [wide / 2 - bar / 2, tall / 4, false],
+      e: [-wide / 2 + bar / 2, -tall / 4, false],
+      c: [wide / 2 - bar / 2, -tall / 4, false]
+    };
+    const bars = [];
+    for (const s of digits[((fields.slot.value % 10) + 10) % 10]) {
+      const u = segment[s][0], v = segment[s][1], flat = segment[s][2];
+      bars.push({x: shift + v, y: -u, sx: flat ? bar : tall / 2, sy: flat ? wide : bar});
+    }
+  >%
+  Solid {
+    translation IS translation
+    rotation IS rotation
+    name IS name
+    children [
+      Pose {
+        translation 0 0 %<= height / 2 >%
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor IS color
+              roughness 0.35
+              metalness 0
+            }
+            geometry Cylinder {
+              height %<= height >%
+              radius %<= radius >%
+              subdivision 48
+            }
+          }
+        ]
+      }
+      Pose {
+        translation %<= 0.72 * radius >% 0 %<= top >%
+        children [
+          Shape {
+            appearance DEF MARK PBRAppearance {
+              baseColor IS markColor
+              roughness 0.6
+              metalness 0
+            }
+            geometry Box {
+              size %<= 0.3 * radius >% %<= 0.3 * radius >% %<= mark >%
+            }
+          }
+        ]
+      }
+      %< for (const b of bars) { >%
+      Pose {
+        translation %<= b.x >% %<= b.y >% %<= top >%
+        children [
+          Shape {
+            appearance USE MARK
+            geometry Box {
+              size %<= b.sx >% %<= b.sy >% %<= mark >%
+            }
+          }
+        ]
+      }
+      %< } >%
+    ]
+  }
+}

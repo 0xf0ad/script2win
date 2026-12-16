@@ -64,6 +64,26 @@ add_test(NAME replay.tournament_from_end_to_end
 set_tests_properties(replay.tournament_from_end_to_end PROPERTIES TIMEOUT 600
     SKIP_RETURN_CODE 77)
 
+# ---- Webots worlds from replays: no Webots needed ----
+add_executable(webots_tests webots/webots_test.cpp)
+target_include_directories(webots_tests PRIVATE support)
+target_link_libraries(webots_tests PRIVATE s2w_match s2w_style)
+target_compile_definitions(webots_tests PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+s2w_add_tests(webots_tests ${CMAKE_CURRENT_SOURCE_DIR}/webots/webots_test.cpp webots 60)
+
+# ---- the director in Webots: skipped without Webots, QEMU or firmware ----
+if(TARGET s2w_director)
+    set(director $<TARGET_FILE:s2w_director>)
+else()
+    set(director "")
+endif()
+add_test(NAME webots.director_from_end_to_end
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/webots/director_test.sh
+            $<TARGET_FILE:s2w-match> $<TARGET_FILE:s2w-webots> ${PROJECT_SOURCE_DIR}
+            ${S2W_QEMU} "${S2W_BWRAP}" "${director}")
+set_tests_properties(webots.director_from_end_to_end PROPERTIES TIMEOUT 900
+    SKIP_RETURN_CODE 77)
+
 # Not part of CTest: plays one two-robot match many times at once (see the source).
 add_executable(match_stress stress/match_stress.cpp)
 target_link_libraries(match_stress PRIVATE s2w_match s2w_defaults s2w_style Threads::Threads)

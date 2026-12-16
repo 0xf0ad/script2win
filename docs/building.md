@@ -14,6 +14,7 @@ end.
 | CMake | 3.16 | the runner and tests |
 | ESP-IDF | 6.x (tested: 6.1.1) | building firmware |
 | bubblewrap | any | the sandbox (optional) |
+| Webots | R2027a | watching matches in 3D (optional; [webots.md](webots.md#setting-it-up)) |
 
 glib rules out older releases such as Ubuntu 20.04 and RHEL 8. ARM64 has not
 been tried.
@@ -79,10 +80,14 @@ ctest --test-dir build --output-on-failure
   test firmware; give it names or paths to build only those.
 * CMake finds esptool in ESP-IDF's environment or usual install locations,
   then in `python3`; `-DS2W_ESPTOOL_PYTHON=/path/to/python` chooses one.
-* `ctest` runs four suites: the simulator (seconds), the emulator, matches and
-  replays (the tournament test alone takes about 80 seconds). Tests whose
-  firmware is not built are skipped. With CMake older than 3.20, run `ctest`
+* `ctest` runs five suites: the simulator (seconds), the emulator, matches,
+  replays (the tournament test alone takes about 80 seconds) and Webots.
+  Tests whose firmware is not built are skipped, and so is the one Webots
+  test that runs Webots, without it. With CMake older than 3.20, run `ctest`
   inside `build`.
+* If Webots is installed ([webots.md](webots.md#setting-it-up)), CMake finds
+  it and builds the director, the program that plays replays in it. Install
+  it before configuring, or configure again after.
 
 ## Trying it
 
@@ -105,6 +110,16 @@ browser ([replay.md](replay.md)):
 
 ```bash
 ./build/competition/s2w-replay --html match.jsonl
+```
+
+The same match in 3D, if Webots is installed ([webots.md](webots.md)):
+
+```bash
+./build/competition/s2w-webots match.jsonl
+```
+
+```bash
+webots/run-webots.sh match-webots/worlds/match.wbt
 ```
 
 A tournament, after listing the robots' names and firmware paths in

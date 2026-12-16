@@ -16,7 +16,10 @@ build/competition/s2w-match \
 
 `--record-console N` keeps up to N bytes of each robot's console output per
 round (default 2048; 0 keeps none). The replay is written as the match goes,
-so a match that is stopped leaves a replay cut short, and `s2w-match` says so.
+each line as soon as its round is played, so a match that is stopped leaves a
+replay cut short, and `s2w-match` says so, and a program can follow the file
+while the match is played, as `s2w-webots --follow` does
+([webots.md](webots.md#following-a-match-as-it-is-played)).
 
 ## Checking a replay
 
@@ -87,6 +90,9 @@ switches it. The choice is kept where the browser lets pages opened from disk
 store settings: Chrome shares it between pages, Firefox keeps it per page. The
 leaderboard's links pass it on to the matches (`#theme=dark`), in any browser.
 
+A match can also be watched in 3D, in the Webots robot simulator, and
+recorded as a movie ([webots.md](webots.md)).
+
 The viewer is `viewer/viewer.html`: one file of HTML, CSS and plain
 JavaScript, compiled into the tools (`competition/embed.cmake`), so
 `s2w-replay` and `s2w-tournament` need no files beside them. A page holds its
@@ -98,7 +104,7 @@ escapes `<`, `>` and `&`, so data can never end that element early.
 A replay is a [JSON Lines](https://jsonlines.org/) file, one JSON object per
 line:
 
-1. **The header**: `"format": "s2w-replay"`, `"version": 1`, and everything
+1. **The header**: `"format": "s2w-replay"`, `"version": 2`, and everything
    needed to play the match again or draw it: the `settings` as TOML (as
    `--print-config` writes them, seed included), `console_max`, the `robots`
    (`name`, `firmware` path, `sha256`), the `seed`, the `maze` (`width`,
@@ -140,7 +146,9 @@ line:
    and `landed`.
 
 Digests are 16 hex digits, as strings, because JavaScript cannot hold 64-bit
-integers exactly. A replay is about 350 bytes a round with two robots: 120 KB
+integers exactly. Version 1 replays, from before a match nobody finished
+became a draw, are refused: playing one again where nobody arrived would not
+give its end line. Their pages still open, as each holds its own viewer. A replay is about 350 bytes a round with two robots: 120 KB
 for 300 rounds, 700 KB for 2,000. Its page adds 75 KB of viewer.
 
 ## Who wins
@@ -149,9 +157,11 @@ The same rule decides every match (`s2w_match_outcome()`):
 
 1. The first robot to reach the station wins (`arrived first`); robots that
    arrive in the same round draw (`arrived in the same round`).
-2. If nobody arrives within the round limit, the robot with the shorter path
-   left to the station, in cells along the corridors, wins (`nearer the
-   station`); equal paths draw (`equally near`).
+2. If nobody arrives, because the round limit came first or every robot ran
+   out of energy, the match is a draw (`nobody arrived`), however near some
+   robots came. The end line still records each robot's path left to the
+   station, in cells along the corridors, and the viewer shows it, but it
+   decides nothing.
 
 ## The code
 
