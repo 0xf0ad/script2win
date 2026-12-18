@@ -1,49 +1,31 @@
 # script2win
 
-A local robot competition platform in which real ESP32-C3 firmware drives robots
-through a maze under a fixed instruction budget.
+A local robot competition platform in which real ESP32-C3 firmware drives
+robots through a maze under a fixed instruction budget.
 
-* **Emulation:** an ESP-IDF firmware boots in a patched build of Espressif's
-  QEMU, exchanges bytes with a host process over UART1, and is stopped after
+* **Emulation:** ESP-IDF firmware boots in a patched build of Espressif's
+  QEMU, exchanges bytes with the host over UART1, and is stopped after
   exactly the number of instruction slots it was granted.
-* **World:** a seeded random maze with the broadcast station in a random cell
-  and one start per robot, all equally far from it, robots that move cell by
-  cell and cannot pass walls or each other, distance sensors and a radar.
-  Native test agents solve it; `s2w-sim` shows it.
-* **Matches:** real firmware drives a robot through the maze. Participants write
-  ordinary ESP-IDF code against a small SDK (`robot.h`); `s2w-match` plays a
-  match. Two of the three example robots, a wall follower and a maze-mapping
-  explorer, reach the station taking exactly the same path as the native
-  agents they were ported from; the third, the saboteur, is described below.
-* **Energy and up to eight robots:** every robot has a battery that pays for
-  its instructions, readings, moves and turns, and shuts down when it is
-  empty. Two to eight firmware race in the same maze under the same budget,
-  battery and prices, their emulators running at the same time, each from its
-  own start at the same distance from the station. Running them at once or one
-  after the other gives the same match, round for round, and a robot's match
-  does not depend on how much its opponents compute. A TOML file sets the
-  rules.
-* **Abilities:** a robot can use a speaker (scrambles nearby robots' distance
-  sensors), a jammer (misleads their radar), a hammer (slows down a robot in
-  front) or a hacker (asks the station where the nearest other robot is).
-  Each costs energy and instructions and has a cooldown; the world checks
-  every request and resolves all robots' requests of a round together. The saboteur example
-  uses all four.
-* **Replays and tournaments:** a match can be recorded to a replay file, played
-  again in the emulator to check it line by line, and watched in a browser: the
-  maze, the robots and what their abilities did, their batteries, readings and
-  console output, round by round. `s2w-tournament` plays every pair of robots
-  on several mazes in both starting slots, checks every match by playing it
-  twice, ranks the robots and writes a leaderboard page linking to every
-  replay. Played again, or stopped and resumed, it writes the same files.
-  `s2w-abilities` reads many replays and reports whether robots win clearly
-  more often when they use an ability
-  ([docs/ability-analysis.md](docs/ability-analysis.md)).
-* **Webots (optional):** `s2w-webots` turns a replay into a world for the
-  Webots robot simulator, where a supervisor plays the match in 3D as the
-  viewer draws it, follows a match while it is still being played, or records
-  it as a movie or an HTML5 animation. Webots only shows the match; it decides
-  nothing ([docs/webots.md](docs/webots.md)).
+* **World:** a seeded random maze with a station in a random cell and one
+  start per robot, all equally far from it. Robots move cell by cell, cannot
+  pass walls or each other, and have distance sensors and a radar.
+* **Matches:** participants write ordinary ESP-IDF code against a small SDK
+  (`robot.h`). One to eight robots race in one maze under the same budget,
+  battery and prices. Their emulators run at once, and running them in turn
+  gives the same match, round for round. A TOML file sets the rules.
+* **Abilities:** a speaker, a jammer, a hammer and a hacker let robots hinder
+  or find each other, each for energy, instructions and a cooldown.
+* **Replays and tournaments:** a match can be recorded, played again to check
+  it line by line, and watched in a browser. `s2w-tournament` plays every
+  pair of robots, checks every match and writes a leaderboard.
+  `s2w-abilities` reports whether robots win clearly more often when they use
+  an ability.
+* **Webots (optional):** `s2w-webots` shows a replay in 3D in the Webots robot
+  simulator, while it is played or as a movie. Webots decides nothing.
+
+There are three example robots. A wall follower and a maze-mapping explorer
+take exactly the paths of the simulator's native agents they were ported
+from. A saboteur uses all four abilities.
 
 ## Layout
 
@@ -65,20 +47,9 @@ tests/             simulator, emulator, match, replay and Webots tests, instruct
 docs/              research, design, determinism, limitations, building
 ```
 
-## Start here
+## Documents
 
-* [A guide to the documents](docs/README.md): what each covers and where to start
-* [Building and testing](docs/building.md), with packages for each distribution
-* [What Espressif QEMU does and does not do](docs/qemu-research.md)
-* [Architecture and the budget model](docs/architecture.md)
-* [The world simulator: API and rules](docs/simulator.md)
-* [Writing robot firmware: the SDK and the protocol](docs/firmware-sdk.md)
-* [Energy: the battery, the prices and their calibration](docs/energy.md)
-* [Abilities: the rules, simultaneous use and the defaults](docs/abilities.md)
-* [Configuration: the settings file](docs/configuration.md)
-* [Replays and the viewer](docs/replay.md)
-* [Watching a match in 3D with Webots](docs/webots.md)
-* [Tournaments and the leaderboard](docs/tournament.md)
-* [Finding an overused ability with s2w-abilities](docs/ability-analysis.md)
-* [Determinism: what was tested](docs/determinism.md)
-* [Limitations](docs/limitations.md)
+[A guide to the documents](docs/README.md) sums up each one and says where to
+start. Most people want [Building and testing](docs/building.md), then
+[Writing robot firmware](docs/firmware-sdk.md). Read
+[Limitations](docs/limitations.md) before relying on a result.

@@ -1,13 +1,13 @@
 # Tournaments and the leaderboard
 
 `s2w-tournament` plays every pair of robots against each other, records and
-checks every match, ranks the robots, and writes a standings page that links
-to every match's replay.
+checks every match, ranks the robots and writes a leaderboard page linking to
+every replay.
 
 ## Running one
 
 List the robots in a text file, one per line: a name (1 to 32 letters,
-digits, `-`, `_` or `.`), then the path to its firmware, relative to the file.
+digits, `-`, `_` or `.`), then its firmware's path, relative to the file.
 `#` starts a comment.
 
 ```
@@ -32,7 +32,7 @@ build/competition/s2w-tournament robots.txt --out results/
 | `--no-verify` | | do not play each match a second time to check it |
 | `--no-sandbox` | | run QEMU without bubblewrap |
 
-It prints each match as it ends and the standings at the end:
+It prints each match as it ends, then the standings:
 
 ```
 place  robot          played   won  drawn  lost  points  arrivals  mean arrival  mean energy used
@@ -42,24 +42,24 @@ place  robot          played   won  drawn  lost  points  arrivals  mean arrival 
 ```
 
 `results/index.html` is the leaderboard: the standings, a head-to-head table
-of the points each robot took from each other one, and every match with its
-result and a link to watch it ([replay.md](replay.md)).
+of points, and every match with a link to watch it ([replay.md](replay.md)).
 
 ## The schedule
 
-Every pair meets on every seed twice, once in each starting slot: the starts
-are equally far from the station but not the same place, so each robot gets
-each start once. *n* robots on *s* seeds play *n*(*n* − 1)·*s* matches, 60 for
-4 robots on 5 seeds, numbered seed by seed in the order of the robots file.
+Every pair meets on every seed twice, once in each starting slot, so each
+robot gets each start once. *n* robots on *s* seeds play *n*(*n* − 1)·*s*
+matches (60 for 4 robots on 5 seeds), numbered seed by seed in the order of
+the robots file.
 
 ## The ranking
 
-A win is worth 3 points, a draw 1, a loss 0. Who wins a match is decided by
-the rule in [replay.md](replay.md#who-wins): the first to reach the station;
-if neither arrives, it is a draw. Robots level on points are ordered
-by more arrivals, then the earlier mean arrival round (over the matches in
-which they arrived), then the lower mean energy used per match, then the name,
-so the order is never left to chance.
+A win is worth 3 points, a draw 1 and a loss 0
+([who wins](replay.md#who-wins)). Robots level on points are ordered by:
+
+1. more arrivals;
+2. the earlier mean arrival round;
+3. the lower mean energy used per match;
+4. the name.
 
 ## What it writes
 
@@ -74,11 +74,10 @@ results/
   index.html       the leaderboard
 ```
 
-Replays name the firmware as `../firmware/NAME.elf`, so the folder can be
-moved or archived as a whole and every replay still checks with
-`s2w-replay --verify`. `s2w-abilities results/` reads them all to show how
-each ability was used ([ability-analysis.md](ability-analysis.md)).
-A line of `results.jsonl` (one line in the file):
+Replays name their firmware as `../firmware/NAME.elf`. The folder can
+therefore be moved as a whole, and every replay still checks with
+`s2w-replay --verify`. `s2w-abilities results/` reads them all
+([ability-analysis.md](ability-analysis.md)). A line of `results.jsonl`:
 
 ```json
 {"match":1,"seed":1,"robots":["saboteur","explorer"],"rounds":297,"winner":0,
@@ -90,39 +89,35 @@ A line of `results.jsonl` (one line in the file):
 ## Checking, void matches and resuming
 
 Unless `--no-verify` is given, every match is played a second time from its
-replay, as `s2w-replay --verify` does, before it counts; that doubles the
-time. A match that comes out differently is reported with the first line that
-differs, does not count, and keeps its replay for diagnosis as
-`matches/NNNN-ROBOT0-ROBOT1-sSEED-diverged.jsonl`.
+replay before it counts, which doubles the time. A match that comes out
+differently does not count; its replay is kept as `...-diverged.jsonl`.
 
-A match is **void** when it could not be played to the end (an emulator
-failed) or its check failed. It is not written to `results.jsonl`, the command
-exits with status 1, and the leaderboard lists it.
+A match is **void** when an emulator failed or its check failed. It is left
+out of `results.jsonl` and listed on the leaderboard, and the command exits
+with status 1.
 
-Running the same command again finishes the tournament. It checks that
-`results/` holds the same tournament (the same robots in the same order,
-firmware, seeds, settings and console limit; anything else is refused) and
-plays only the matches not yet in `results.jsonl`, void ones included. A
-tournament stopped by Ctrl-C or a crash resumes the same way, dropping a
-results line cut short. Because every match is reproducible, the finished
-folder is the same, file for file, as one played in one go, apart from any
-kept `-diverged.jsonl` replay.
+Running the same command again finishes the tournament. It first checks that
+the folder holds the same tournament: the same robots in the same order,
+firmware, seeds, settings and console limit. It then plays only the matches
+not yet recorded, void ones included. A tournament stopped by Ctrl-C or a
+crash resumes the same way. The finished folder is the same, file for file,
+as one played in one go, apart from any kept `-diverged.jsonl` replay.
 
-`--standings results/` ranks the robots again from `results.jsonl` and
-rewrites `standings.txt` and `index.html` without playing anything.
+`--standings results/` ranks again from `results.jsonl` and rewrites
+`standings.txt` and `index.html`, without playing anything.
 
 ## Reproducibility
 
-A tournament is a list of independent, reproducible matches
-([determinism.md](determinism.md)), and its results are written in schedule
-order whatever order the matches finish in. `tests/replay/tournament_test.sh`
-plays a 12-match tournament with 1 and with 4 matches at once and compares the
-two folders byte for byte; it also stops one after five matches, resumes it,
-and compares again.
+Results are written in schedule order, whatever order matches finish in.
+`tests/replay/tournament_test.sh` plays a 12-match tournament with 1 and then
+4 matches at once, and compares the two folders byte for byte. It then stops
+one after five matches, resumes it and compares again
+([determinism.md](determinism.md)).
 
 ## The code
 
-`competition/include/s2w/match/tournament.h` has the schedule, the robots
-file, results lines, the standings and the leaderboard's data.
-`competition/tools/s2w_tournament.cpp` is the runner: worker threads each
-play one match at a time, and a lock guards the queue and the results file.
+* `competition/include/s2w/match/tournament.h` has the schedule, the robots
+  file, results lines, the standings and the leaderboard's data.
+* `competition/tools/s2w_tournament.cpp` runs it. Worker threads each play one
+  match at a time, and a lock guards the queue, each match's state and the
+  results file.
