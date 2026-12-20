@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -31,9 +32,9 @@ static const char usage[] =
     "  --out DIR        where the replays, results and standings go; if DIR holds\n"
     "                   this tournament already, the matches it lacks are played\n"
     "  --config FILE    match settings (configs/default.toml); the seed is set per match\n"
-    "  --seeds N        mazes each pair plays on, each in both slot orders (default 5)\n"
-    "  --first-seed S   the first maze's seed; the others follow it, the last at most\n"
-    "                   2^63 - 1 (default 1)\n"
+    "  --seeds N        mazes each pair plays on, each in both slot orders (default 5);\n"
+    "                   their seeds are random, and kept in DIR\n"
+    "  --first-seed S   play on seeds S, S+1, S+2, ... instead, the last at most 2^63 - 1\n"
     "  --jobs N         matches played at once (default: half the processors)\n"
     "  --console N      bytes of each robot's console kept per round (default 2048)\n"
     "  --no-verify      do not play each match a second time to check its replay\n"
@@ -48,6 +49,7 @@ typedef struct Options {
     const char *config;
     const char *standings;
     int seeds;
+    bool consecutive;    /* --first-seed was given */
     uint64_t first_seed;
     int jobs;
     uint32_t console_max;
@@ -59,8 +61,7 @@ typedef struct Options {
 typedef struct Tournament {
     char dir[PATH_MAX];
     std::vector<S2wEntrant> entrants; /* the copies in DIR/firmware */
-    int seeds;
-    uint64_t first_seed;
+    std::vector<uint64_t> seeds;
     uint32_t console_max;
     std::vector<char> settings;       /* DIR/settings.toml */
     S2wMatchConfig config;
@@ -124,9 +125,12 @@ static void describe(const Tournament *t, std::vector<char> *out) {
     snprintf(line, sizeof line,
              "# A script2win tournament (docs/tournament.md). s2w-tournament checks\n"
              "# this file before it adds matches; do not edit it.\n"
-             "seeds = %d\nfirst_seed = %" PRIu64 "\nconsole_max = %u\n",
-             t->seeds, t->first_seed, t->console_max);
+             "console_max = %u\n", t->console_max);
     out->insert(out->end(), line, line + strlen(line));
+    for (size_t i = 0; i < t->seeds.size(); i++) {
+        snprintf(line, sizeof line, "seed = %" PRIu64 "\n", t->seeds[i]);
+        out->insert(out->end(), line, line + strlen(line));
+    }
     for (size_t i = 0; i < t->entrants.size(); i++) {
         snprintf(line, sizeof line, "entrant %s %s\n", t->entrants[i].name,
                  t->entrants[i].sha256);
@@ -134,28 +138,37 @@ static void describe(const Tournament *t, std::vector<char> *out) {
     }
 }
 
+/*
+ * Reads DIR/tournament.txt and settings.toml. Before seeds were random, the
+ * file gave their number and the first of them, `seeds` and `first_seed`.
+ */
 static int read_description(Tournament *t, char *error, size_t error_size) {
     std::vector<char> text;
     char path[PATH_MAX + 32];
     const char *p;
+    uint64_t first_seed = 0;
+    int count = 0;
 
     snprintf(path, sizeof path, "%s/tournament.txt", t->dir);
     if (s2w_read_file(path, &text, error, error_size) != 0)
         return -1;
     text.push_back('\0');
-    t->seeds = 0;
+    t->seeds.clear();
+    t->console_max = 0;
     t->entrants.clear();
     for (p = text.data(); *p != '\0'; p = strchr(p, '\n') != NULL ? strchr(p, '\n') + 1 : "") {
         char name[S2W_NAME_MAX + 2];
         char sha[66];
         uint64_t v;
-        int seeds;
+        int n;
         S2wEntrant e;
 
-        if (sscanf(p, "seeds = %d", &seeds) == 1) {
-            t->seeds = seeds;
+        if (sscanf(p, "seed = %" SCNu64, &v) == 1) {
+            t->seeds.push_back(v);
+        } else if (sscanf(p, "seeds = %d", &n) == 1) {
+            count = n;
         } else if (sscanf(p, "first_seed = %" SCNu64, &v) == 1) {
-            t->first_seed = v;
+            first_seed = v;
         } else if (sscanf(p, "console_max = %" SCNu64, &v) == 1) {
             t->console_max = (uint32_t)v;
         } else if (sscanf(p, "entrant %33s %65s", name, sha) == 2) {
@@ -175,7 +188,9 @@ static int read_description(Tournament *t, char *error, size_t error_size) {
             t->entrants.push_back(e);
         }
     }
-    if (t->seeds < 1 || t->entrants.size() < 2) {
+    for (int i = 0; i < count; i++)
+        t->seeds.push_back(first_seed + (uint64_t)i);
+    if (t->seeds.empty() || t->entrants.size() < 2) {
         snprintf(error, error_size, "%.900s is incomplete", path);
         return -1;
     }
@@ -186,7 +201,7 @@ static int read_description(Tournament *t, char *error, size_t error_size) {
     if (s2w_match_config_parse(&t->config, t->settings.data(), t->settings.size(), path, error,
                                error_size) != 0)
         return -1;
-    s2w_tournament_schedule((int)t->entrants.size(), t->seeds, t->first_seed, &t->schedule);
+    s2w_tournament_schedule((int)t->entrants.size(), &t->seeds, &t->schedule);
     return 0;
 }
 
@@ -292,8 +307,7 @@ static int finish(const Tournament *t, const char *const *errors) {
     p.settings = settings.data();
     p.entrants = t->entrants.data();
     p.count = (int)t->entrants.size();
-    p.seeds = t->seeds;
-    p.first_seed = t->first_seed;
+    p.seeds = &t->seeds;
     p.schedule = &t->schedule;
     p.results = &results;
     p.standings = &standings;
@@ -339,11 +353,38 @@ static int copy_firmware(Tournament *t, const S2wEntrant *from, char *error, siz
     return 0;
 }
 
-/* Creates DIR, or checks that it holds this tournament. */
+/*
+ * Draws `count` different seeds. They are 32-bit, far more mazes than anyone
+ * will play, to keep the replays' names short and the seeds easy to copy.
+ */
+static int draw_seeds(size_t count, std::vector<uint64_t> *out) {
+    out->clear();
+    while (out->size() < count) {
+        uint32_t seed;
+        bool drawn = false;
+
+        if (getrandom(&seed, sizeof seed, 0) != (ssize_t)sizeof seed) {
+            fprintf(stderr, "s2w-tournament: cannot draw a random seed: %s\n", strerror(errno));
+            return -1;
+        }
+        for (size_t i = 0; i < out->size() && !drawn; i++)
+            drawn = (*out)[i] == seed;
+        if (!drawn)
+            out->push_back(seed);
+    }
+    return 0;
+}
+
+/*
+ * Creates DIR, or checks that it holds this tournament. Random seeds are drawn
+ * once: a tournament that is there already goes on with its own.
+ */
 static int set_up(const Options *o, Tournament *t) {
     std::vector<S2wEntrant> entrants;
     std::vector<char> description;
-    std::vector<char> old;
+    std::vector<char> old_description;
+    Tournament old;
+    bool resuming;
     char path[PATH_MAX + 32];
     char error[4096];
 
@@ -359,8 +400,24 @@ static int set_up(const Options *o, Tournament *t) {
     snprintf(t->dir, sizeof t->dir, "%s", o->out);
     while (strlen(t->dir) > 1 && t->dir[strlen(t->dir) - 1] == '/')
         t->dir[strlen(t->dir) - 1] = '\0';
-    t->seeds = o->seeds;
-    t->first_seed = o->first_seed;
+    snprintf(path, sizeof path, "%s/tournament.txt", t->dir);
+    resuming = access(path, F_OK) == 0;
+    if (resuming) {
+        memcpy(old.dir, t->dir, sizeof old.dir);
+        if (read_description(&old, error, sizeof error) != 0) {
+            fprintf(stderr, "s2w-tournament: %s\n", error);
+            return -1;
+        }
+    }
+    t->seeds.clear();
+    if (o->consecutive) {
+        for (int i = 0; i < o->seeds; i++)
+            t->seeds.push_back(o->first_seed + (uint64_t)i);
+    } else if (resuming && old.seeds.size() == (size_t)o->seeds) {
+        t->seeds = old.seeds;
+    } else if (draw_seeds((size_t)o->seeds, &t->seeds) != 0) {
+        return -1;
+    }
     t->console_max = o->console_max;
     s2w_match_config_init(&t->config);
     if (o->config != NULL &&
@@ -368,7 +425,7 @@ static int set_up(const Options *o, Tournament *t) {
         fprintf(stderr, "s2w-tournament: %s\n", error);
         return -1;
     }
-    t->config.seed = o->first_seed;
+    t->config.seed = t->seeds[0];
     s2w_match_config_format(&t->config, &t->settings);
 
     if (make_dir(t->dir) != 0)
@@ -388,18 +445,9 @@ static int set_up(const Options *o, Tournament *t) {
 
     /* A new tournament writes what it is; an old one must be the same. */
     describe(t, &description);
-    snprintf(path, sizeof path, "%s/tournament.txt", t->dir);
-    if (access(path, F_OK) == 0) {
-        std::vector<char> settings;
-        char settings_path[PATH_MAX + 32];
-
-        snprintf(settings_path, sizeof settings_path, "%s/settings.toml", t->dir);
-        if (s2w_read_file(path, &old, error, sizeof error) != 0 ||
-            s2w_read_file(settings_path, &settings, error, sizeof error) != 0) {
-            fprintf(stderr, "s2w-tournament: %s\n", error);
-            return -1;
-        }
-        if (old != description || settings != t->settings) {
+    if (resuming) {
+        describe(&old, &old_description);
+        if (old_description != description || old.settings != t->settings) {
             fprintf(stderr, "s2w-tournament: %s holds a different tournament (other robots, "
                     "firmware, seeds or settings); use another --out\n", t->dir);
             return -1;
@@ -412,7 +460,7 @@ static int set_up(const Options *o, Tournament *t) {
         if (write_file(path, description.data(), description.size()) != 0)
             return -1;
     }
-    s2w_tournament_schedule((int)t->entrants.size(), t->seeds, t->first_seed, &t->schedule);
+    s2w_tournament_schedule((int)t->entrants.size(), &t->seeds, &t->schedule);
     return 0;
 }
 
@@ -599,10 +647,18 @@ static void *worker(void *context) {
     }
 }
 
+/*
+ * Stack for each worker. Playing a match takes more than the 128 KiB a new
+ * thread gets by default with musl (Alpine); glibc's default is the stack size
+ * limit, usually 8 MiB, so ask for that everywhere.
+ */
+#define WORKER_STACK_SIZE ((size_t)8 << 20)
+
 static int play_all(const Options *o, Tournament *t) {
     std::vector<S2wMatchResult> done;
     std::vector<const char *> errors(t->schedule.size(), NULL);
     std::vector<pthread_t> threads;
+    pthread_attr_t attr;
     char path[PATH_MAX + 32];
     char error[4096];
     Run run;
@@ -646,15 +702,18 @@ static int play_all(const Options *o, Tournament *t) {
         return 2;
     }
     pthread_mutex_init(&run.lock, NULL);
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, WORKER_STACK_SIZE);
     for (int i = 0; i < o->jobs && (size_t)i < run.jobs.size(); i++) {
         pthread_t thread;
 
-        if (pthread_create(&thread, NULL, worker, &run) != 0) {
+        if (pthread_create(&thread, &attr, worker, &run) != 0) {
             fprintf(stderr, "s2w-tournament: cannot start a thread\n");
             break;
         }
         threads.push_back(thread);
     }
+    pthread_attr_destroy(&attr);
     if (threads.empty() && !run.jobs.empty())
         run.failed = true;
     for (size_t i = 0; i < threads.size(); i++)
@@ -683,7 +742,6 @@ int main(int argc, char **argv) {
 
     memset(&o, 0, sizeof o);
     o.seeds = 5;
-    o.first_seed = 1;
     o.jobs = cpus > 1 ? (int)(cpus / 2) : 1;
     o.console_max = 2048;
     o.verify = true;
@@ -721,9 +779,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--esptool-python"))   o.host.python = v;
         else if (!strcmp(a, "--seeds") && parse_number(v, 1000, &n) && n > 0)
             o.seeds = (int)n;
-        else if (!strcmp(a, "--first-seed") && parse_number(v, UINT64_MAX / 2, &n))
+        else if (!strcmp(a, "--first-seed") && parse_number(v, UINT64_MAX / 2, &n)) {
+            o.consecutive = true;
             o.first_seed = n;
-        else if (!strcmp(a, "--jobs") && parse_number(v, 256, &n) && n > 0)
+        } else if (!strcmp(a, "--jobs") && parse_number(v, 256, &n) && n > 0)
             o.jobs = (int)n;
         else if (!strcmp(a, "--console") && parse_number(v, 1 << 20, &n))
             o.console_max = (uint32_t)n;

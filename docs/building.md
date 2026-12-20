@@ -177,19 +177,26 @@ The probe's commands are listed at the top of
 
 ## Tested distributions
 
-December 2026, x86-64. Each was built from scratch with the packages above and
-its own compiler, CMake, Python and bubblewrap, and all 20 tests passed on
-each, the sandbox test included. That was before Milestones 2 to 6, whose
-tests have run on NixOS only.
+December 2026, x86-64, with the 129 tests of Milestones 1 to 6 and the
+Webots view. On each, QEMU and the host code were built with the packages
+above and the distribution's own compiler, CMake, Python and bubblewrap. No
+test failed, and the sandbox test passed on each.
 
-| Distribution | C library | Compiler | CMake | Python |
-|---|---|---|---|---|
-| NixOS 27.05 | glibc 2.44 | GCC 16.2, Clang 21.1 | 4.5 | 3.12 |
-| Fedora 45 | glibc 2.44 | GCC 16.2 | 4.3 | 3.15 |
-| Ubuntu 22.04 | glibc 2.35 | GCC 11.4 | 3.22 | 3.10 |
-| Alpine 3.24 | musl | GCC 15.2 | 4.2 | 3.14 |
+| Distribution | C library | Compiler | CMake | Python | Tests |
+|---|---|---|---|---|---|
+| NixOS 27.05 | glibc 2.44 | GCC 16.2, Clang 21.1 | 4.5 | 3.12 | 129 passed |
+| Fedora 45 | glibc 2.44 | GCC 16.2 | 4.3 | 3.15 | 128 passed, 1 skipped |
+| Ubuntu 22.04 | glibc 2.35 | GCC 11.4 | 3.22 | 3.10 | 128 passed, 1 skipped |
+| Alpine 3.24 | musl 1.2.6 | GCC 15.2 | 4.2 | 3.14 | 128 passed, 1 skipped |
 
-Fedora, Ubuntu and Alpine ran in their own root filesystems inside
-bubblewrap, on the same kernel and hardware. ESP-IDF ran only on NixOS; the
-others used the same firmware binary. Not tried: Debian, Arch, openSUSE,
-ARM64, and Ubuntu 23.10+ with its AppArmor restrictions.
+The skipped test is the one that runs Webots, which was installed on NixOS
+only. There, the host code was built with each compiler and passed every test
+both times; QEMU was built with GCC. Fedora, Ubuntu and Alpine ran in their
+own root filesystems inside bubblewrap, as an ordinary user, on the NixOS
+machine's kernel and hardware, with esptool 5.7.0 from PyPI. ESP-IDF ran only
+on NixOS, and the others used the firmware built there; they also used a copy
+of the QEMU source cloned there, unpatched, instead of downloading it. Each
+test that ran printed the same as on NixOS, instruction counts included.
+
+Not tried: Webots and Clang outside NixOS, Debian, Arch, openSUSE, ARM64, and
+Ubuntu 23.10+ with its AppArmor restrictions.

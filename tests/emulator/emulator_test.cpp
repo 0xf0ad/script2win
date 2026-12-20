@@ -863,6 +863,7 @@ static void read_link(const char *path, char *out, size_t size)
 TEST(qemu_runs_without_network_filesystem_or_spawn_access)
 {
     char path[PATH_MAX * 2];
+    char binary[PATH_MAX];
     char ours[128];
     char theirs[128];
     char line[256];
@@ -874,6 +875,9 @@ TEST(qemu_runs_without_network_filesystem_or_spawn_access)
     if (sandbox == NULL) {
         SKIP("the bubblewrap sandbox is not available on this machine");
     }
+    /* The emulator mounts QEMU at its real path, which may differ through a symlink. */
+    CHECK_MSG(realpath(S2W_DEFAULT_QEMU, binary) != NULL, "%s: %s", S2W_DEFAULT_QEMU,
+              strerror(errno));
     g = guest_open();
     step(g, NULL);
     qemu = find_qemu(s2w_emu_pid(g->emu));
@@ -894,7 +898,7 @@ TEST(qemu_runs_without_network_filesystem_or_spawn_access)
     CHECK_EQ(seccomp, 2);
 
     /* The sandbox's root is readable: the QEMU binary is there... */
-    snprintf(path, sizeof path, "/proc/%d/root%s", (int)qemu, S2W_DEFAULT_QEMU);
+    snprintf(path, sizeof path, "/proc/%d/root%s", (int)qemu, binary);
     CHECK_MSG(access(path, F_OK) == 0, "%s: %s", path, strerror(errno));
     /* ...but the repository and the user's home are not mounted. */
     CHECK(access(S2W_SOURCE_DIR "/README.md", F_OK) == 0);

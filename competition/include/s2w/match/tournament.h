@@ -29,7 +29,7 @@ typedef struct S2wFixture {
 } S2wFixture;
 
 /* Seed by seed, each pair (i, j) with i < j as (i, j) then (j, i). */
-void s2w_tournament_schedule(int entrants, int seeds, uint64_t first_seed,
+void s2w_tournament_schedule(int entrants, const std::vector<uint64_t> *seeds,
                              std::vector<S2wFixture> *out);
 
 /*
@@ -86,8 +86,7 @@ typedef struct S2wTournamentPage {
     const char *settings;         /* the match settings, as TOML */
     const S2wEntrant *entrants;   /* name and sha256 are used */
     int count;
-    int seeds;
-    uint64_t first_seed;
+    const std::vector<uint64_t> *seeds;
     const std::vector<S2wFixture> *schedule;
     const std::vector<S2wMatchResult> *results;
     const std::vector<S2wStanding> *standings;

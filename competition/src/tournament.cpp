@@ -10,9 +10,10 @@
 
 /* ---- the schedule ------------------------------------------------------- */
 
-void s2w_tournament_schedule(int entrants, int seeds, uint64_t first_seed, std::vector<S2wFixture> *out) {
+void s2w_tournament_schedule(int entrants, const std::vector<uint64_t> *seeds,
+                             std::vector<S2wFixture> *out) {
     out->clear();
-    for (int s = 0; s < seeds; s++) {
+    for (size_t s = 0; s < seeds->size(); s++) {
         for (int i = 0; i < entrants; i++) {
             for (int j = i + 1; j < entrants; j++) {
                 for (int swap = 0; swap < 2; swap++) {
@@ -21,7 +22,7 @@ void s2w_tournament_schedule(int entrants, int seeds, uint64_t first_seed, std::
                     f.number = (int)out->size() + 1;
                     f.robot[0] = swap ? j : i;
                     f.robot[1] = swap ? i : j;
-                    f.seed = first_seed + (uint64_t)s;
+                    f.seed = (*seeds)[s];
                     out->push_back(f);
                 }
             }
@@ -329,11 +330,13 @@ void s2w_tournament_json(const S2wTournamentPage *p, std::vector<char> *out) {
     out->clear();
     s2w_json_raw(out, "{\"format\":\"s2w-tournament\",\"version\":1,\"settings\":");
     s2w_json_cstring(out, p->settings);
-    s2w_json_raw(out, ",\"seeds\":");
-    s2w_json_int(out, p->seeds);
-    s2w_json_raw(out, ",\"first_seed\":");
-    s2w_json_uint(out, p->first_seed);
-    s2w_json_raw(out, ",\"ranking\":");
+    s2w_json_raw(out, ",\"seeds\":[");
+    for (size_t i = 0; i < p->seeds->size(); i++) {
+        if (i > 0)
+            out->push_back(',');
+        s2w_json_uint(out, (*p->seeds)[i]);
+    }
+    s2w_json_raw(out, "],\"ranking\":");
     s2w_json_cstring(out, "Ranked by points (3 for a win, 1 for a draw), then arrivals at the "
                           "station, then the earlier mean round of arrival, then the lower mean "
                           "energy used, then name.");

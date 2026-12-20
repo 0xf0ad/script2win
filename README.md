@@ -37,6 +37,7 @@ competition/       matches: firmware in the emulator drives the world; settings,
                    tournaments; s2w-match, s2w-replay, s2w-tournament, s2w-abilities,
                    s2w-webots
 viewer/            the match viewer and leaderboard page (one HTML file, built into the tools)
+tsawer/            background pictures for the viewer's pages (optional)
 webots/            the Webots director, robot and station models, run-webots.sh (optional)
 configs/           match settings (default.toml)
 firmware/sdk/      the participant SDK (ESP-IDF component "robot")

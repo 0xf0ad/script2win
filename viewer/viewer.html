@@ -7,7 +7,8 @@
 <!--
   The script2win match viewer (docs/replay.md). One file, no network: the
   tools copy it into every replay page and tournament page they write, with
-  the data in the s2w-data element near the end.
+  the data in the s2w-data element near the end. The one thing it looks for
+  outside itself is a background picture, in tsawer/; it does without.
 
   The look: Aero-style glass, kept simple. Windows float on a sky-blue
   wallpaper, each a translucent frame with a glossy title bar around a white
@@ -36,6 +37,7 @@
   --streaks: radial-gradient(120% 55% at 88% -12%, rgba(255, 255, 255, 0.5), transparent 62%),
              radial-gradient(80% 45% at -5% 28%, rgba(255, 255, 255, 0.2), transparent 70%);
   --page: #a6d6ee;
+  --shade: linear-gradient(180deg, rgba(0, 24, 52, 0.6), rgba(0, 24, 52, 0) 190px);
   --title: #ffffff;
   --title-shadow: 0 1px 3px rgba(0, 32, 64, 0.55);
   --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.66), rgba(232, 244, 252, 0.46));
@@ -88,6 +90,99 @@
   --on-robot7: #000000;
   --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'\
 %3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23233a4f' stroke-width='1.5'/%3E%3C/svg%3E");
+  /* viewer/jewel.svg without its disabled state: normal, hover and pressed, side by side. */
+  --jewel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='10\
+0' viewBox='0 0 300 100'%3E%3Cdefs name='common-defs'%3E%3Cg id='alpha-mask-outer-area' fill='none'\
+%3E%3Ccircle cx='50' cy='51' r='43' stroke='%23FFF' stroke-width='6'/%3E%3Ccircle cx='50' cy='51' r\
+='57' stroke='%23000' stroke-width='14'/%3E%3C/g%3E%3Cg id='inner-highlight-mask-content'%3E%3Celli\
+pse ry='44' rx='40' cx='50' cy='54'/%3E%3Cg id='inner-highlight-mask-outer-area' fill='none' stroke\
+='%23000'%3E%3Cellipse rx='40' ry='40.5' cx='50' cy='50.75' stroke-width='4'/%3E%3Cellipse rx='48' \
+ry='46.5' cx='50' cy='50.75' stroke-width='10'/%3E%3C/g%3E%3C/g%3E%3CradialGradient id='body-fill-c\
+ommon'%3E%3Cstop offset='0.000' stop-color='%230d4091FF'/%3E%3Cstop offset='0.900' stop-color='%230\
+c3f90FF'/%3E%3Cstop offset='1.000' stop-color='%230c3f9000'/%3E%3C/radialGradient%3E%3Cmask id='sha\
+dow-mask'%3E%3Cdefs%3E%3CradialGradient id='shadow-mask-grad'%3E%3Cstop offset='0.92' stop-color='%\
+23FFF' stop-opacity='0.44'/%3E%3Cstop offset='0.96' stop-color='%23FFF' stop-opacity='0.22'/%3E%3Cs\
+top offset='1.00' stop-color='%23FFF' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cellips\
+e fill='url(%23shadow-mask-grad)' cx='50' cy='52' rx='45' ry='46'/%3E%3C/mask%3E%3Cmask id='glass-h\
+ighlight-shape-mask'%3E%3Cpath fill='%23FFF' d='M 0.5 -40.5 l -0.5 0 c -18 0 -37 10 -40 32 c 0 3 0 \
+6 2 7 c 2 1 4 1 12 -2 c 6 -2 13 -3 26 -3 Z' transform='translate(50 50)'/%3E%3Cpath fill='%23FFF' d\
+='M 0 -40.5 c -18 0 -37 10 -40 32 c 0 3 0 6 2 7 c 2 1 4 1 12 -2 c 6 -2 13 -3 26.5 -3 Z' transform='\
+translate(50 50) scale(-1 1)'/%3E%3C/mask%3E%3Cmask id='common-alpha-mask'%3E%3Cdefs%3E%3CradialGra\
+dient id='common-alpha-mask-grad'%3E%3Cstop offset='0.0' stop-color='%23808080'/%3E%3Cstop offset='\
+0.5' stop-color='%23C0C0C0'/%3E%3Cstop offset='0.8' stop-color='%23F0F0F0'/%3E%3C/radialGradient%3E\
+%3C/defs%3E%3Cellipse cx='50' cy='49' rx='60' ry='42' fill='url(%23common-alpha-mask-grad)'/%3E%3Cu\
+se href='%23alpha-mask-outer-area'/%3E%3C/mask%3E%3Cmask id='inner-highlight-mask-common'%3E%3Cdefs\
+%3E%3CradialGradient id='inner-highlight-mask-common-grad'%3E%3Cstop offset='0.00' stop-color='%23F\
+FF'/%3E%3Cstop offset='0.75' stop-color='%23FFF'/%3E%3Cstop offset='0.95' stop-color='%23000'/%3E%3\
+C/radialGradient%3E%3C/defs%3E%3Cuse href='%23inner-highlight-mask-content' fill='url(%23inner-high\
+light-mask-common-grad)'/%3E%3C/mask%3E%3Cmask id='inner-mask-common'%3E%3Cdefs%3E%3CradialGradient\
+ id='inner-mask-common-grad'%3E%3Cstop offset='0' stop-color='%23FFF'/%3E%3Cstop offset='0.96' stop\
+-color='%23FFF'/%3E%3Cstop offset='1' stop-color='%23000'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cell\
+ipse fill='url(%23inner-mask-common-grad)' rx='42' ry='40' cx='50' cy='49.5'/%3E%3C/mask%3E%3C/defs\
+%3E%3Cdefs name='common-shapes'%3E%3Cellipse id='shadow' mask='url(%23shadow-mask)' cx='50' cy='52'\
+ rx='45' ry='46'/%3E%3Cellipse id='outline' fill='%23043287' rx='43' ry='43' cx='50' cy='51'/%3E%3C\
+ellipse id='edge' rx='42' ry='40.5' cx='50' cy='50.75'/%3E%3Cellipse id='inner-fill-base' rx='40' r\
+y='38.5' cx='50' cy='50.5'/%3E%3Cellipse id='inner-fill-highlight' rx='43' ry='43' cx='50' cy='51' \
+mask='url(%23inner-highlight-mask-common)'/%3E%3Ccircle id='glass-highlight' mask='url(%23glass-hig\
+hlight-shape-mask)' r='41.5' cx='50' cy='51' style='mix-blend-mode: screen'/%3E%3C/defs%3E%3Cg id='\
+state-normal'%3E%3Cdefs%3E%3ClinearGradient id='edge-fill-normal' x1='0' x2='0' y1='1' y2='0'%3E%3C\
+stop offset='0.000' stop-color='%23cfffff'/%3E%3Cstop offset='0.125' stop-color='%2381d7fa'/%3E%3Cs\
+top offset='0.250' stop-color='%235290e4'/%3E%3Cstop offset='0.500' stop-color='%233f3d92'/%3E%3Cst\
+op offset='0.750' stop-color='%23607890'/%3E%3Cstop offset='1.000' stop-color='%23A0A0B0'/%3E%3C/li\
+nearGradient%3E%3CradialGradient id='glass-highlight-fill-normal'%3E%3Cstop stop-color='%23A0A0B0' \
+offset='20%25' stop-opacity='0.72'/%3E%3Cstop stop-color='%23C0C0D0' offset='60%25' stop-opacity='0\
+.72'/%3E%3Cstop stop-color='%23D0D0D8' offset='75%25' stop-opacity='0.72'/%3E%3Cstop stop-color='%2\
+3E0E0FF' offset='90%25' stop-opacity='0.72'/%3E%3C/radialGradient%3E%3ClinearGradient id='inner-hig\
+hlight-fill-normal' x1='0' x2='0' y1='1' y2='0.5'%3E%3Cstop stop-color='%2340c3f8' offset='.2'/%3E%\
+3Cstop stop-color='%230c83d6' offset='.445'/%3E%3Cstop stop-color='%230c5eae' offset='.675'/%3E%3Cs\
+top stop-color='%230c4c99' offset='.82'/%3E%3Cstop stop-color='%23043988' offset='1'/%3E%3C/linearG\
+radient%3E%3C/defs%3E%3Cuse href='%23shadow' fill='%230157A8'/%3E%3Cg mask='url(%23common-alpha-mas\
+k)'%3E%3Cuse href='%23outline'/%3E%3Cuse href='%23edge' fill='url(%23edge-fill-normal)'/%3E%3Cg mas\
+k='url(%23inner-mask-common)'%3E%3Cuse href='%23inner-fill-base' fill='%2304258B'/%3E%3Cellipse fil\
+l='url(%23body-fill-common)' rx='36' ry='38' cx='50' cy='50.5'/%3E%3Cuse href='%23inner-fill-highli\
+ght' fill='url(%23inner-highlight-fill-normal)'/%3E%3C/g%3E%3Cuse href='%23glass-highlight' fill='u\
+rl(%23glass-highlight-fill-normal)'/%3E%3C/g%3E%3C/g%3E%3Cg id='state-hover' transform='translate(1\
+00 0)'%3E%3Cdefs%3E%3ClinearGradient id='edge-fill-hover' x1='0' x2='0' y1='1' y2='0'%3E%3Cstop off\
+set='0.000' stop-color='%23f5ffff'/%3E%3Cstop offset='0.125' stop-color='%23aaf7fe'/%3E%3Cstop offs\
+et='0.250' stop-color='%2357b2f2'/%3E%3Cstop offset='0.500' stop-color='%23306cb6'/%3E%3Cstop offse\
+t='0.750' stop-color='%23607890'/%3E%3Cstop offset='1.000' stop-color='%23A0A0B0'/%3E%3C/linearGrad\
+ient%3E%3CradialGradient id='glass-highlight-fill-hover'%3E%3Cstop stop-color='%2398A8B0' offset='2\
+0%25' stop-opacity='0.72'/%3E%3Cstop stop-color='%23B0B8C0' offset='60%25' stop-opacity='0.72'/%3E%\
+3Cstop stop-color='%23C0C8D0' offset='75%25' stop-opacity='0.72'/%3E%3Cstop stop-color='%23E0F0FF' \
+offset='90%25' stop-opacity='0.72'/%3E%3C/radialGradient%3E%3ClinearGradient id='inner-highlight-fi\
+ll-hover' x1='0' x2='0' y1='1' y2='0.5'%3E%3Cstop stop-color='%2374e9fb' offset='.2'/%3E%3Cstop sto\
+p-color='%2335abe6' offset='.445'/%3E%3Cstop stop-color='%231285d1' offset='.675'/%3E%3Cstop stop-c\
+olor='%230069be' offset='.82'/%3E%3Cstop stop-color='%230060b2' offset='1'/%3E%3C/linearGradient%3E\
+%3Cmask id='inner-highlight-mask-hover'%3E%3Cdefs%3E%3CradialGradient id='inner-highlight-mask-hove\
+r-grad'%3E%3Cstop offset='0.00' stop-color='%23FFF'/%3E%3Cstop offset='0.75' stop-color='%23FFF'/%3\
+E%3Cstop offset='0.95' stop-color='%23666'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cuse href='%23inner\
+-highlight-mask-content' fill='url(%23inner-highlight-mask-hover-grad)'/%3E%3C/mask%3E%3C/defs%3E%3\
+Cuse href='%23shadow' fill='%2326a7f2'/%3E%3Cg mask='url(%23common-alpha-mask)'%3E%3Cuse href='%23o\
+utline'/%3E%3Cuse href='%23edge' fill='url(%23edge-fill-hover)'/%3E%3Cg id='body-shading' mask='url\
+(%23inner-mask-common)'%3E%3Cuse href='%23inner-fill-base' fill='%230358A2'/%3E%3Cellipse fill='url\
+(%23body-fill-common)' rx='36' ry='38' cx='50' cy='50.5'/%3E%3Cuse href='%23inner-fill-highlight' f\
+ill='url(%23inner-highlight-fill-hover)'/%3E%3C/g%3E%3Cuse href='%23glass-highlight' fill='url(%23g\
+lass-highlight-fill-hover)'/%3E%3C/g%3E%3C/g%3E%3Cg id='state-active' transform='translate(200 0)'%\
+3E%3Cdefs%3E%3Cmask id='active-alpha-mask'%3E%3Cdefs%3E%3CradialGradient id='active-alpha-mask-grad\
+'%3E%3Cstop offset='0.0' stop-color='%23606060'/%3E%3Cstop offset='0.5' stop-color='%23A0A0A0'/%3E%\
+3Cstop offset='0.8' stop-color='%23F0F0F0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cellipse cx='50' cy\
+='49' rx='60' ry='42' fill='url(%23active-alpha-mask-grad)'/%3E%3Cuse href='%23alpha-mask-outer-are\
+a'/%3E%3C/mask%3E%3ClinearGradient id='edge-fill-active' x1='0' x2='0' y1='1' y2='0'%3E%3Cstop offs\
+et='0.000' stop-color='%23314d75'/%3E%3Cstop offset='0.125' stop-color='%23336394'/%3E%3Cstop offse\
+t='0.250' stop-color='%23454d6e'/%3E%3C/linearGradient%3E%3CradialGradient id='glass-highlight-fill\
+-active'%3E%3Cstop stop-color='%23646C70' offset='20%25'/%3E%3Cstop stop-color='%23788084' offset='\
+60%25'/%3E%3Cstop stop-color='%23808484' offset='75%25'/%3E%3Cstop stop-color='%23848484' offset='9\
+0%25'/%3E%3C/radialGradient%3E%3ClinearGradient id='inner-highlight-fill-active' x1='0' x2='0' y1='\
+1' y2='0.5'%3E%3Cstop stop-color='%2362E2FE' offset='.1'/%3E%3Cstop stop-color='%231695CF' offset='\
+.35'/%3E%3Cstop stop-color='%23064A7A' offset='.585'/%3E%3Cstop stop-color='%23001130' offset='.87'\
+/%3E%3Cstop stop-color='%23000418' offset='1'/%3E%3C/linearGradient%3E%3Cmask id='inner-highlight-m\
+ask-active'%3E%3Cellipse cx='50' fill='url(%23inner-highlight-mask-common-grad)' ry='44' rx='43' cy\
+='54'/%3E%3Cuse href='%23inner-highlight-mask-outer-area'/%3E%3C/mask%3E%3C/defs%3E%3Cuse href='%23\
+shadow' fill='%2326a7f2'/%3E%3Cg mask='url(%23active-alpha-mask)'%3E%3Cuse href='%23outline'/%3E%3C\
+use href='%23edge' fill='url(%23edge-fill-active)'/%3E%3Cg mask='url(%23inner-mask-common)' transfo\
+rm='translate(0 1)'%3E%3Cuse href='%23inner-fill-base' fill='%23041540'/%3E%3Cuse href='%23inner-fi\
+ll-highlight' fill='url(%23inner-highlight-fill-active)'/%3E%3C/g%3E%3Cuse href='%23glass-highlight\
+' fill='url(%23glass-highlight-fill-active)'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
   --body: "Segoe UI", system-ui, -apple-system, "Noto Sans", "DejaVu Sans", sans-serif;
   --mono: Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
@@ -98,6 +193,7 @@
   --streaks: radial-gradient(120% 55% at 88% -12%, rgba(120, 190, 255, 0.2), transparent 62%),
              radial-gradient(80% 45% at -5% 28%, rgba(120, 190, 255, 0.08), transparent 70%);
   --page: #0a2840;
+  --shade: linear-gradient(180deg, rgba(4, 14, 24, 0.8), rgba(4, 14, 24, 0.6) 190px);
   --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.07));
   --glass-line: rgba(0, 0, 0, 0.7);
   --glass-light: rgba(255, 255, 255, 0.18);
@@ -153,6 +249,25 @@ body {
   background: var(--streaks), var(--wallpaper);
   background-attachment: fixed;
 }
+/*
+ * With a picture from tsawer/ (choosePicture()): it fills the window, shaded at the top behind
+ * the heading, and the glass blurs what is behind it so that its text can be read.
+ */
+:root[data-theme="dark"].picture {
+  --glass: linear-gradient(180deg, rgba(48, 64, 80, 0.72), rgba(20, 34, 48, 0.62));
+}
+.picture body { background: none; }
+.picture body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--shade), var(--picture) center / cover no-repeat;
+}
+.picture .panel {
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+}
 h1, h2, p { margin: 0; }
 h2 { font-size: 13px; font-weight: 600; }
 button, select, input { font: inherit; color: inherit; }
@@ -206,7 +321,7 @@ button, select, input { font: inherit; color: inherit; }
   border-bottom-left-radius: 3px;
 }
 .pane { padding: 12px 14px 14px; }
-.button, .transport button, .speed select, .tabs button {
+.button, .speed select, .tabs button {
   min-height: 30px;
   padding: 4px 16px;
   color: var(--ink);
@@ -216,12 +331,12 @@ button, select, input { font: inherit; color: inherit; }
   box-shadow: inset 0 0 0 1px var(--button-inner);
   cursor: pointer;
 }
-.button, .transport button { display: inline-flex; align-items: center; justify-content: center; }
-.button:hover, .transport button:hover, .speed select:hover, .tabs button:hover {
+.button { display: inline-flex; align-items: center; justify-content: center; }
+.button:hover, .speed select:hover, .tabs button:hover {
   background: var(--button-hover);
   border-color: var(--accent);
 }
-.button:active, .transport button:active, .tabs button:active {
+.button:active, .tabs button:active {
   background: var(--button-hover);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
 }
@@ -295,7 +410,7 @@ button, select, input { font: inherit; color: inherit; }
 .layers label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
 input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 .robots { grid-area: robots; display: grid; gap: 22px; align-content: start; min-width: 0; }
-.many .robots { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.many .robots { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); align-items: start; }
 .events { grid-area: events; align-self: start; }
 .many .events ol { max-height: 520px; }
 .robot-head { justify-content: space-between; }
@@ -314,7 +429,6 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
 .meter {
   position: relative;
   height: 16px;
-  margin-top: 10px;
   overflow: hidden;
   background: var(--well);
   border: 1px solid var(--button-line);
@@ -330,6 +444,20 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
   margin: 12px 0 0;
   font-size: 12px;
 }
+.brief .facts { margin-top: 10px; }
+/* The rest of a robot's panel, closed until asked for. */
+.rest { margin-top: 8px; }
+.rest summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--link);
+  list-style: none;
+  cursor: pointer;
+}
+.rest .state { margin-top: 6px; }
+.rest .facts { margin-top: 6px; }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .effects { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -365,7 +493,42 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
   backdrop-filter: blur(16px) saturate(1.4);
 }
-.transport button { min-width: 84px; font-weight: 600; }
+/*
+ * Play and pause, after Windows Media Player 12: a round blue jewel that glows under the
+ * pointer and darkens when pressed. ::before is the glow, which fades in over the jewel.
+ */
+#play {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  margin: -6px -4px;
+  padding: 0;
+  background: var(--jewel) 0 0 / 300% 100% no-repeat;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+#play::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--jewel) 50% 0 / 300% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#play:hover::before { opacity: 1; }
+#play:active { background-position: 100% 0; }
+#play:active::before { opacity: 0; transition: none; }
+#play svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: url(#play-shine);
+  filter: drop-shadow(0 1px 1px rgba(0, 16, 56, 0.75));
+}
+#play:active svg { top: 1px; opacity: 0.85; }
+#play.playing .to-play, #play:not(.playing) .to-pause { display: none; }
 .timeline { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 /* drawMarks() sets the height: a lane per robot. */
 .timeline canvas { display: block; width: 100%; height: 12px; }
@@ -486,15 +649,15 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
   list-style: none;
   cursor: pointer;
 }
-.more summary::-webkit-details-marker { display: none; }
-.more summary::before {
+.more summary::-webkit-details-marker, .rest summary::-webkit-details-marker { display: none; }
+.more summary::before, .rest summary::before {
   content: "";
   border: 5px solid transparent;
   border-right: 0;
   border-left: 6px solid var(--ink-2);
   transition: transform 0.15s;
 }
-.more[open] summary::before { transform: rotate(90deg); }
+.more[open] summary::before, .rest[open] summary::before { transform: rotate(90deg); }
 .more pre {
   margin: 0;
   padding: 10px 12px;
@@ -590,7 +753,7 @@ td a { color: var(--link); }
   .tournament { gap: 18px; padding: 0 12px 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .more summary::before { transition: none; }
+  .more summary::before, .rest summary::before, #play::before { transition: none; }
 }
 </style>
 </head>
@@ -642,7 +805,17 @@ td a { color: var(--link); }
     <ol id="events"></ol>
   </section>
   <section class="transport panel" aria-label="Playback">
-    <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
+    <button type="button" id="play" aria-keyshortcuts="Space" aria-label="Play" title="Play">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <linearGradient id="play-shine" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0"
+          y2="70">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe3f5"/>
+        </linearGradient>
+        <path class="to-play" d="M41 33.5v35a1.5 1.5 0 0 0 2.3 1.3l27-17.5a1.5 1.5 0 0 0 0-2.6l-27
+          -17.5a1.5 1.5 0 0 0-2.3 1.3z"/>
+        <path class="to-pause" d="M36 34h9.5v34H36zM54.5 34h9.5v34h-9.5z"/>
+      </svg>
+    </button>
     <div class="timeline">
       <canvas id="marks" aria-hidden="true"></canvas>
       <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Round">
@@ -1403,14 +1576,23 @@ function notRun(r, i) {
   return 'did not run: its last ability\'s instructions took the whole round';
 }
 
+/*
+ * A robot's panel, which robotPanel() fills each round: the battery and what the robot asked for,
+ * then the rest, which opens. The <details> itself stays, so it keeps open and can be clicked
+ * while the match plays.
+ */
+function robotFrame(i) {
+  return '<section class="robot panel" id="robot-' + i + '"><div class="robot-head bar" style="' +
+         robotStyle(i) + '"><h2><i class="orb"></i>' + esc(name(i)) + '</h2><span>robot ' + i +
+         '</span></div><div class="pane"><div class="brief"></div><details class="rest">' +
+         '<summary>Details</summary><div class="detail"></div></details></div></section>';
+}
+
 function robotPanel(r, i) {
   var v = function (name) { return col(M, r, i, name); };
   var rules = M.header.rules, html = [], effects = [], asked = [];
-  var robot = M.header.robots[i];
+  var robot = M.header.robots[i], panel = $('robot-' + i);
 
-  html.push('<div class="robot-head bar" style="' + robotStyle(i) + '"><h2><i class="orb"></i>' +
-            esc(name(i)) + '</h2><span>robot ' + i + '</span></div><div class="pane">');
-  html.push('<p class="state">' + esc(robotState(r, i)) + '</p>');
   if (rules.battery > 0) {
     var left = v('battery'), share = Math.max(0, Math.min(1, left / rules.battery));
     html.push('<div class="meter" role="meter" aria-label="Battery" aria-valuemin="0" ' +
@@ -1424,7 +1606,11 @@ function robotPanel(r, i) {
   if (v('move') >= 0) asked.push(MOVES[v('move')] + ': ' + RESULTS[v('move_result')]);
   if (v('ability') > 0) asked.push(ABILITIES[v('ability')] + ': ' + RESULTS[v('ability_result')]);
   html.push('<dl class="facts">');
-  html.push('<dt>Asked</dt><dd>' + (asked.length ? esc(asked.join('; ')) : 'nothing') + '</dd>');
+  html.push('<dt>Asked</dt><dd>' + (asked.length ? esc(asked.join('; ')) : 'nothing') +
+            '</dd></dl>');
+  panel.querySelector('.brief').innerHTML = html.join('');
+
+  html = ['<p class="state">' + esc(robotState(r, i)) + '</p><dl class="facts">'];
   html.push('<dt>Executed</dt><dd class="num">' + (v('ran') ? num(v('instructions')) + ' of ' +
             num(v('ticks')) + ' instructions' : esc(notRun(r, i))) + '</dd>');
   if (v('seen'))
@@ -1458,8 +1644,8 @@ function robotPanel(r, i) {
   html.push('<dt>Firmware</dt><dd title="' + esc(robot.sha256) + '">' +
             esc(robot.firmware.split('/').pop()) + ', SHA-256 ' + esc(robot.sha256.slice(0, 12)) +
             '</dd>');
-  html.push('</dl></div>');
-  $('robot-' + i).innerHTML = html.join('');
+  html.push('</dl>');
+  panel.querySelector('.detail').innerHTML = html.join('');
 }
 
 function eventList(r) {
@@ -1801,7 +1987,9 @@ function setPlaying(on) {
   if (on && view.t >= M.last) view.t = 0;
   view.playing = on;
   view.before = null;
-  setText($('play'), on ? 'Pause' : 'Play');
+  $('play').classList.toggle('playing', on);
+  $('play').title = on ? 'Pause' : 'Play';
+  $('play').setAttribute('aria-label', $('play').title);
   ask();
 }
 
@@ -1825,7 +2013,7 @@ function showReplay(m) {
   $('replay').classList.toggle('many', m.n > 2);
   var panels = [];
   for (var k = 0; k < m.n; k++)
-    panels.push('<section class="robot panel" id="robot-' + k + '"></section>');
+    panels.push(robotFrame(k));
   $('robots').innerHTML = panels.join('');
   $('scrub').max = m.last;
   /* Room for the longest round counter, so the timeline keeps its width. */
@@ -1866,9 +2054,8 @@ function showTournament(d) {
   //$('about').textContent = plural(names.length, 'robot', 'robots') + ', ' +
   //                         plural(d.matches.length, 'match', 'matches') + ' played' +
   //                         (missing ? ', ' + num(missing) + ' void or not played yet' : '') +
-  //                         '. Each pair meets on ' + (d.seeds === 1 ? 'seed ' + d.first_seed
-  //                         : plural(d.seeds, 'seed', 'seeds') + ', ' + d.first_seed + ' to ' +
-  //                         (d.first_seed + d.seeds - 1)) + ', once in each starting slot.';
+  //                         '. Each pair meets on ' + plural(d.seeds.length, 'seed', 'seeds') +
+  //                         ', once in each starting slot.';
   $('outcome').textContent = !d.standings.length || !d.matches.length ? '' :
     d.standings[0].name + (missing ? ' leads with ' : ' comes first with ') +
     plural(d.standings[0].points, 'point', 'points') + '.';
@@ -2098,8 +2285,34 @@ systemDark.addEventListener('change', function () {
     setTheme(systemDark.matches ? 'dark' : 'light');
 });
 
+/* ---- the background ------------------------------------------------------- */
+
+/* The names of the pictures in tsawer/, which the build fills in (competition/CMakeLists.txt). */
+var PICTURES = '@S2W_PICTURES@';
+
+/*
+ * Shows one of the pictures, chosen at random, behind the page. tsawer/ is looked for beside the
+ * page, then in each of the five folders above; without it, the sky stays.
+ */
+function choosePicture() {
+  var names = PICTURES.split('/'), up = 0, image = new Image();
+  var path = 'tsawer/' + encodeURIComponent(names[Math.floor(Math.random() * names.length)]);
+
+  if (!PICTURES) return;
+  image.onload = function () {
+    var root = document.documentElement;
+    root.style.setProperty('--picture', 'url("' + image.src + '")');
+    root.classList.add('picture');
+  };
+  image.onerror = function () {
+    if (++up <= 5) image.src = '../'.repeat(up) + path;
+  };
+  image.src = path;
+}
+
 /* ---- start ---------------------------------------------------------------- */
 
+choosePicture();
 readColors();
 var data = $('s2w-data');
 if (data.dataset.kind === 'replay') {

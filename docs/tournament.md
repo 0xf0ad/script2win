@@ -25,8 +25,8 @@ build/competition/s2w-tournament robots.txt --out results/
 |---|---|---|
 | `--out DIR` | | where everything goes (required) |
 | `--config FILE` | the built-in defaults | the match settings ([configuration.md](configuration.md)); the seed is set per match |
-| `--seeds N` | 5 | mazes each pair plays on |
-| `--first-seed S` | 1 | the first maze's seed; the others are S+1, S+2, ..., the last at most 2^63 − 1 |
+| `--seeds N` | 5 | mazes each pair plays on, 1 to 1000, with random seeds |
+| `--first-seed S` | | play on seeds S, S+1, S+2, ... instead of random ones, the last at most 2^63 − 1 |
 | `--jobs N` | half the processors | matches played at once |
 | `--console N` | 2048 | bytes of each robot's console kept per round in replays |
 | `--no-verify` | | do not play each match a second time to check it |
@@ -50,6 +50,11 @@ Every pair meets on every seed twice, once in each starting slot, so each
 robot gets each start once. *n* robots on *s* seeds play *n*(*n* − 1)·*s*
 matches (60 for 4 robots on 5 seeds), numbered seed by seed in the order of
 the robots file.
+
+The seeds are drawn at random when a tournament starts, all different and
+below 2^32, and kept in its `tournament.txt`. Each new folder therefore has
+new mazes, and nobody can tune a robot to them beforehand. To play the same
+mazes in two folders, give both the same `--first-seed` and `--seeds`.
 
 ## The ranking
 
@@ -100,8 +105,9 @@ Running the same command again finishes the tournament. It first checks that
 the folder holds the same tournament: the same robots in the same order,
 firmware, seeds, settings and console limit. It then plays only the matches
 not yet recorded, void ones included. A tournament stopped by Ctrl-C or a
-crash resumes the same way. The finished folder is the same, file for file,
-as one played in one go, apart from any kept `-diverged.jsonl` replay.
+crash resumes the same way, on the random seeds it drew at first. The finished
+folder is the same, file for file, as one played in one go, apart from any
+kept `-diverged.jsonl` replay.
 
 `--standings results/` ranks again from `results.jsonl` and rewrites
 `standings.txt` and `index.html`, without playing anything.
@@ -111,7 +117,8 @@ as one played in one go, apart from any kept `-diverged.jsonl` replay.
 Results are written in schedule order, whatever order matches finish in.
 `tests/replay/tournament_test.sh` plays a 12-match tournament with 1 and then
 4 matches at once, and compares the two folders byte for byte. It then stops
-one after five matches, resumes it and compares again
+one after five matches, resumes it and compares again. Two more tournaments,
+on random seeds, must draw different ones and keep them when resumed
 ([determinism.md](determinism.md)).
 
 ## The code

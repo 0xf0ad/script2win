@@ -268,21 +268,22 @@ TEST(among_more_robots_the_first_alone_wins_and_nobody_arriving_is_a_draw) {
 /* ---- tournaments -------------------------------------------------------- */
 
 TEST(the_schedule_pairs_everyone_on_every_seed_in_both_slots) {
+    static const uint64_t drawn[3] = {4000000000u, 7, 10};
+    std::vector<uint64_t> seeds(drawn, drawn + 3);
     std::vector<S2wFixture> s;
     int seen[4][4][3];
 
     memset(seen, 0, sizeof seen);
-    s2w_tournament_schedule(4, 3, 10, &s);
+    s2w_tournament_schedule(4, &seeds, &s);
     CHECK_EQ(s.size(), 4u * 3u * 3u);
     for (size_t k = 0; k < s.size(); k++) {
         const S2wFixture *f = &s[k];
 
         CHECK_EQ(f->number, k + 1);
         CHECK(f->robot[0] != f->robot[1]);
-        CHECK(f->seed >= 10 && f->seed <= 12);
         /* Seed by seed: every match on one seed comes before the next seed's. */
-        CHECK_EQ(f->seed, 10 + k / 12);
-        seen[f->robot[0]][f->robot[1]][f->seed - 10]++;
+        CHECK_EQ(f->seed, drawn[k / 12]);
+        seen[f->robot[0]][f->robot[1]][k / 12]++;
     }
     for (int a = 0; a < 4; a++)
         for (int b = 0; b < 4; b++)
@@ -471,19 +472,19 @@ TEST(pages_hold_their_data_in_one_place) {
         std::vector<S2wStanding> s;
         static const char *const names[] = {"ann", "bob"};
         const char *errors[2] = {NULL, "the match is void: <QEMU> & co"};
+        std::vector<uint64_t> seeds(1, 1);
         S2wTournamentPage p;
 
         memset(e, 0, sizeof e);
         snprintf(e[0].name, sizeof e[0].name, "ann");
         snprintf(e[1].name, sizeof e[1].name, "bob");
-        s2w_tournament_schedule(2, 1, 1, &schedule);
+        s2w_tournament_schedule(2, &seeds, &schedule);
         rs.push_back(result(1, "ann", "bob", 0, 50, -1, 10, 10));
         s2w_standings(names, 2, &rs, &s);
         p.settings = "[maze]\nwidth = 9\n";
         p.entrants = e;
         p.count = 2;
-        p.seeds = 1;
-        p.first_seed = 1;
+        p.seeds = &seeds;
         p.schedule = &schedule;
         p.results = &rs;
         p.standings = &s;

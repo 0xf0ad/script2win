@@ -13,7 +13,7 @@ build/competition/s2w-tournament robots.txt --out results/ --seeds 10
 build/competition/s2w-abilities results/
 ```
 
-The first command plays every pair of robots on ten mazes
+The first command plays every pair of robots on ten random mazes
 ([tournament.md](tournament.md)). The second reads every replay in the folder
 and prints a report, 120 matches in about half a second.
 
@@ -169,12 +169,14 @@ together:
    If the first tournament used a settings file, copy it and add only these
    lines.
 
-2. Play the same robots on the same seeds twice, each into its own folder:
+2. Play the same robots on the same seeds twice, each into its own folder.
+   `--first-seed` fixes the seeds, which are otherwise random:
 
    ```bash
-   build/competition/s2w-tournament robots.txt --out on/ --seeds 10
+   build/competition/s2w-tournament robots.txt --out on/ --seeds 10 \
+       --first-seed 1
    build/competition/s2w-tournament robots.txt --out jammer-off/ --seeds 10 \
-       --config jammer-off.toml
+       --first-seed 1 --config jammer-off.toml
    ```
 
    With three robots each is 60 matches, about 2 minutes with `--jobs 6` on

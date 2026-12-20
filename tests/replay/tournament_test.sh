@@ -3,8 +3,9 @@
 # twice, with different numbers of matches at once, gives the same files; one
 # stopped part way through and resumed gives them too; and the standings come
 # out the same when ranked again from results.jsonl. s2w-abilities reads the
-# replays of both copies and counts each match once. Exits 77 (skipped)
-# without QEMU or the example firmware.
+# replays of both copies and counts each match once. Without --first-seed the
+# seeds are random, and kept by the folder. Exits 77 (skipped) without QEMU or
+# the example firmware.
 #
 #   tournament_test.sh S2W-TOURNAMENT SOURCE-DIR QEMU BWRAP S2W-ABILITIES
 set -eu
@@ -110,4 +111,37 @@ if "$tool" "$dir/robots.txt" --out "$dir/a" --config "$dir/settings.toml" --seed
 fi
 grep -q 'holds a different tournament' "$dir/d.log" || fail "no reason given for refusing"
 diff -r "$dir/a" "$dir/b" || fail "a refused tournament changed a"
+
+# A folder from before seeds were random gives their number and the first one.
+sed -i -e '/^seed = 5$/d' -e 's/^seed = 4$/seeds = 2\nfirst_seed = 4/' "$dir/b/tournament.txt"
+grep -q '^first_seed = 4$' "$dir/b/tournament.txt" || fail "b was not made an old folder"
+play b
+grep -q '12 played already, 0 to play' "$dir/b.log" || fail "an old folder was not recognised"
+cmp "$dir/a/index.html" "$dir/b/index.html" || fail "an old folder gave another page"
+
+# Without --first-seed: random seeds, different ones each time, kept by the folder.
+random() {
+    out=$1
+    "$tool" "$dir/two.txt" --out "$dir/$out" --config "$dir/settings.toml" --seeds 2 \
+        --no-verify $sandbox > "$dir/$out.log" 2>&1 || {
+        cat "$dir/$out.log"
+        fail "the tournament on random seeds in $out did not finish"
+    }
+}
+grep -v '^saboteur' "$dir/robots.txt" > "$dir/two.txt"
+random r1
+random r2
+cat "$dir/r1/tournament.txt" "$dir/r2/tournament.txt" | grep '^seed = ' > "$dir/seeds.txt"
+[ "$(wc -l < "$dir/seeds.txt")" -eq 4 ] || fail "r1 and r2 have not two seeds each"
+[ "$(sort -u "$dir/seeds.txt" | wc -l)" -eq 4 ] || fail "r1 and r2 share a seed"
+for k in 1 2; do
+    seed=$(sed -n "${k}s/^seed = //p" "$dir/seeds.txt")
+    [ "$(grep -c "\"seed\":$seed," "$dir/r1/results.jsonl")" -eq 2 ] ||
+        fail "r1 did not play seed $seed twice"
+done
+cp -r "$dir/r1" "$dir/r1-before"
+head -n 1 "$dir/r1-before/results.jsonl" > "$dir/r1/results.jsonl"
+random r1
+grep -q '1 played already, 3 to play' "$dir/r1.log" || fail "r1 did not go on with its seeds"
+diff -r "$dir/r1-before" "$dir/r1" || fail "r1 came out different on its own seeds"
 echo "PASS tournament"

@@ -48,17 +48,18 @@ build/competition/s2w-replay --viewer viewer.html   # the viewer alone
 ```
 
 `--html` writes one page holding the viewer and the replay (`--out PAGE` names
-it). It opens from disk in any browser and needs no other file or network
-access. If its replay cannot be shown, it says why. `--viewer` writes the
-viewer alone, to drop replays on.
+it). It opens from disk in any browser, without the network, and needs no
+other file but an optional background picture. If its replay cannot be shown,
+it says why. `--viewer` writes the viewer alone, to drop replays on.
 
 The page draws the maze, the station and the robots moving between cells,
 each with its slot number, a nose and a trail. It also shows what the
 abilities did and, if switched on, each robot's distance readings and radar.
 Beside the maze:
 
-* a panel per robot: state, battery, requests and results, instructions,
-  readings, effects, energy by kind, moves, turns, bumps, firmware hash;
+* a panel per robot: its battery and what it asked for and, under Details, its
+  state, instructions, readings, effects, energy by kind, moves, turns, bumps
+  and firmware hash;
 * events (abilities, bumps, arrivals, empty batteries), each linked to its
   round;
 * a timeline: Space plays and pauses, the arrow keys step (Shift: 10 rounds),
@@ -72,6 +73,12 @@ all be told apart with every kind of colour blindness. Robots with the same
 firmware are named by slot ("explorer #3"). The look is Aero-style glass. The
 page follows the browser's light or dark setting until the button at the top
 right switches it; leaderboard links pass the choice on (`#theme=dark`).
+
+Each time a page opens, its background is a random picture from `tsawer/`. The
+page looks for that folder beside itself, then in each of the five folders
+above, so pages written inside the repository find it; elsewhere the
+background is a blue sky. The build gives the page the pictures' names (JPEG,
+PNG or WebP): after adding one, build again and write the page again.
 
 The viewer is `viewer/viewer.html`, one file of HTML, CSS and plain
 JavaScript compiled into the tools. A page holds its data in a
