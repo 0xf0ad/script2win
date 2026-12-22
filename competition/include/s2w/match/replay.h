@@ -1,5 +1,5 @@
 /*
- * Recording matches, and playing them again to check them (docs/replay.md).
+ * Recording matches, and playing them again to check them (docs/internals.md).
  *
  * A replay is a JSON Lines file:
  *
@@ -113,17 +113,15 @@ typedef struct S2wVerifyResult {
 /*
  * Plays the match in the replay at `path` again, with the firmware it names,
  * and compares every line. A firmware path in the header that is relative is
- * relative to the replay's directory; elves[i], if not NULL, replaces robot
- * i's (`elves` has S2W_MAX_ROBOTS entries, or is NULL). A firmware whose
- * SHA-256 differs from the recorded one is refused, and so is one given for
- * a robot the replay does not have.
+ * relative to the replay's directory. A firmware whose SHA-256 differs from
+ * the recorded one is refused.
  *
  * Returns 0 when the match was played again, with `result` saying whether it
  * came out the same; -1, with `error` set, when it could not be (an
  * unreadable replay, missing or different firmware, an emulator failure).
  */
-int s2w_replay_verify(const char *path, const S2wHost *host, const char *const *elves,
-                      S2wVerifyResult *result, char *error, size_t error_size);
+int s2w_replay_verify(const char *path, const S2wHost *host, S2wVerifyResult *result,
+                      char *error, size_t error_size);
 
 /* Reads a whole file. Returns 0, or -1 with `error` set. */
 int s2w_read_file(const char *path, std::vector<char> *out, char *error, size_t error_size);

@@ -45,18 +45,13 @@ target_include_directories(s2w_match PUBLIC include)
 target_link_libraries(s2w_match PUBLIC s2w_sim s2w_emulator PRIVATE s2w_style)
 target_compile_options(s2w_match PRIVATE -Wpedantic)
 
-add_executable(s2w-match tools/s2w_match.cpp)
-target_link_libraries(s2w-match PRIVATE s2w_match s2w_defaults s2w_style)
+# The tool: tournaments, single matches and the viewer (docs/competition.md).
+find_package(Threads REQUIRED)
+add_executable(s2w tools/s2w.cpp)
+target_link_libraries(s2w PRIVATE s2w_match s2w_defaults s2w_style Threads::Threads)
+target_compile_definitions(s2w PRIVATE
+    S2W_DEFAULT_CONFIG="${PROJECT_SOURCE_DIR}/configs/default.toml")
 
-add_executable(s2w-replay tools/s2w_replay.cpp)
-target_link_libraries(s2w-replay PRIVATE s2w_match s2w_defaults s2w_style)
-
+# Webots worlds from replays (docs/competition.md).
 add_executable(s2w-webots tools/s2w_webots.cpp)
 target_link_libraries(s2w-webots PRIVATE s2w_match s2w_style)
-
-add_executable(s2w-abilities tools/s2w_abilities.cpp)
-target_link_libraries(s2w-abilities PRIVATE s2w_match s2w_style)
-
-find_package(Threads REQUIRED)
-add_executable(s2w-tournament tools/s2w_tournament.cpp)
-target_link_libraries(s2w-tournament PRIVATE s2w_match s2w_defaults s2w_style Threads::Threads)

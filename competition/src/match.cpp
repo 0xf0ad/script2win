@@ -386,14 +386,6 @@ bool s2w_match_over(const S2wMatch *m) {
     return s2w_world_over(&m->world) || m->world.round >= m->config.max_rounds;
 }
 
-int s2w_match_play(S2wMatch *m) {
-    int rc = m->booted ? S2W_MATCH_OK : s2w_match_boot(m, NULL);
-
-    while (rc == S2W_MATCH_OK && !s2w_match_over(m))
-        rc = s2w_match_round(m, NULL);
-    return rc;
-}
-
 const S2wWorld *s2w_match_world(const S2wMatch *m) {
     return &m->world;
 }

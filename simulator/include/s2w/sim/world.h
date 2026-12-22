@@ -39,7 +39,7 @@ typedef enum {
     S2W_TURNING = 2,
 } S2wMotion;
 
-/* Sabotage abilities (docs/abilities.md); the same numbers as the firmware SDK's Ability. */
+/* Sabotage abilities (docs/robots.md); the same numbers as the firmware SDK's Ability. */
 typedef enum {
     S2W_ABILITY_NONE = 0,
     S2W_SPEAKER = 1, /* disrupts the distance sensors of robots within reach */
@@ -203,8 +203,8 @@ typedef struct S2wWorld {
 
 /*
  * Defaults: a 15 x 15 maze, two robots, 200 mm cells, 4 rounds per cell, a
- * battery of 100,000,000 units (see docs/energy.md) and all four abilities
- * (see docs/abilities.md).
+ * battery of 100,000,000 units (see docs/robots.md) and all four abilities
+ * (see docs/robots.md).
  */
 void s2w_world_config_init(S2wWorldConfig *config);
 

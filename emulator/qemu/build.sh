@@ -5,7 +5,7 @@
 #
 # Needs git, diff, a C compiler, ninja, pkg-config, Python 3.8+ (with tomli if
 # older than 3.11) and the development files for glib, pixman, libgcrypt,
-# libseccomp and zlib (libfdt too, or it is downloaded). docs/building.md lists the packages for common distributions;
+# libseccomp and zlib (libfdt too, or it is downloaded). README.md lists the packages for common distributions;
 # on NixOS, run this inside `nix-shell`. QEMU_SRC and QEMU_BUILD override
 # where it works.
 set -euo pipefail
@@ -47,7 +47,7 @@ check_deps() {
     if (( ${#missing[@]} )); then
         echo "error: missing build dependencies:" >&2
         printf '  - %s\n' "${missing[@]}" >&2
-        echo "See docs/building.md for each distribution's packages." >&2
+        echo "See README.md for each distribution's packages." >&2
         exit 1
     fi
 }

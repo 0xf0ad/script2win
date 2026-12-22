@@ -1,56 +1,145 @@
 # script2win
 
-A local robot competition platform in which real ESP32-C3 firmware drives
-robots through a maze under a fixed instruction budget.
+A programming competition for robots that run real firmware. You write the
+software for a small robot in C, for the ESP32-C3 microcontroller. It runs
+unchanged in an emulator and drives the robot through a random maze; the
+first robot to reach the station wins. No hardware is needed.
 
-* **Emulation:** ESP-IDF firmware boots in a patched build of Espressif's
-  QEMU, exchanges bytes with the host over UART1, and is stopped after
-  exactly the number of instruction slots it was granted.
-* **World:** a seeded random maze with a station in a random cell and one
-  start per robot, all equally far from it. Robots move cell by cell, cannot
-  pass walls or each other, and have distance sensors and a radar.
-* **Matches:** participants write ordinary ESP-IDF code against a small SDK
-  (`robot.h`). One to eight robots race in one maze under the same budget,
-  battery and prices. Their emulators run at once, and running them in turn
-  gives the same match, round for round. A TOML file sets the rules.
-* **Abilities:** a speaker, a jammer, a hammer and a hacker let robots hinder
-  or find each other, each for energy, instructions and a cooldown.
-* **Replays and tournaments:** a match can be recorded, played again to check
-  it line by line, and watched in a browser. `s2w-tournament` plays every
-  pair of robots, checks every match and writes a leaderboard.
-  `s2w-abilities` reports whether robots win clearly more often when they use
-  an ability.
-* **Webots (optional):** `s2w-webots` shows a replay in 3D in the Webots robot
-  simulator, while it is played or as a movie. Webots decides nothing.
+Every robot gets the same processing budget each round, the same battery
+and the same prices, so the better program wins, not the faster computer.
 
-There are three example robots. A wall follower and a maze-mapping explorer
-take exactly the paths of the simulator's native agents they were ported
-from. A saboteur uses all four abilities.
+## How a match works
 
-## Layout
+1. Each robot's firmware boots in its own emulator, a patched QEMU.
+2. Every round, each robot runs for exactly 100,000 instructions, 51.2 ms of
+   the chip's time. It can ask to move, read its sensors, or use one of four
+   abilities that hinder or find the other robots.
+3. The world applies every robot's requests together and charges each
+   battery.
+4. The first robot to reach the station wins. Robots that arrive in the same
+   round draw, and so do robots that never arrive.
 
-```
-emulator/qemu/     build script, new QEMU files, patches
-emulator/runner/   C-style C++ library and the s2w-emu tool
-simulator/         the world: mazes, robots, sensors, energy, test agents, s2w-sim
-competition/       matches: firmware in the emulator drives the world; settings, replays,
-                   tournaments; s2w-match, s2w-replay, s2w-tournament, s2w-abilities,
-                   s2w-webots
-viewer/            the match viewer and leaderboard page (one HTML file, built into the tools)
-tsawer/            background pictures for the viewer's pages (optional)
-webots/            the Webots director, robot and station models, run-webots.sh (optional)
-configs/           match settings (default.toml)
-firmware/sdk/      the participant SDK (ESP-IDF component "robot")
-firmware/examples/ example robots, and the probe firmware used by the tests
-firmware/tests/    firmware for the tests: SDK and ability checks, a budget hog
-tests/             simulator, emulator, match, replay and Webots tests, instruction-count
-                   plugin, stress tools
-docs/              research, design, determinism, limitations, building
+Matches are recorded and can be watched in a browser, or in 3D with Webots.
+A tournament plays every pair of robots on several mazes, from both starts,
+and ranks them.
+
+## Install
+
+You need x86-64 Linux with:
+
+| | Version | For |
+|---|---|---|
+| glib | 2.66 or later (not on Ubuntu 20.04 or RHEL 8) | QEMU |
+| Python | 3.8 or later, with `venv` (and `tomli` before 3.11) | QEMU's build |
+| GCC or Clang | GCC 7.4 or Clang 10 | everything |
+| CMake | 3.16 | the tools and tests |
+| ESP-IDF | 6.x (tested: 6.1.1) | building firmware |
+| bubblewrap | any | the sandbox (recommended) |
+| Webots | R2027a | watching in 3D (optional) |
+
+The packages on Debian and Ubuntu:
+
+```bash
+sudo apt install git build-essential ninja-build pkg-config python3 python3-venv python3-tomli libglib2.0-dev libpixman-1-dev libgcrypt20-dev libseccomp-dev zlib1g-dev libfdt-dev cmake bubblewrap
 ```
 
-## Documents
+On Fedora (RHEL 9 and its clones need the CRB repository):
 
-[A guide to the documents](docs/README.md) sums up each one and says where to
-start. Most people want [Building and testing](docs/building.md), then
-[Writing robot firmware](docs/firmware-sdk.md). Read
-[Limitations](docs/limitations.md) before relying on a result.
+```bash
+sudo dnf install git-core diffutils gcc gcc-c++ make ninja-build pkgconf-pkg-config python3 glib2-devel pixman-devel libgcrypt-devel libseccomp-devel zlib-devel libfdt-devel cmake bubblewrap
+```
+
+On Alpine:
+
+```bash
+sudo apk add bash git build-base samurai pkgconf python3 glib-dev pixman-dev libgcrypt-dev libseccomp-dev zlib-dev dtc-dev linux-headers cmake bubblewrap
+```
+
+On NixOS, `nix-shell` in the repository gives you everything but ESP-IDF.
+Elsewhere, install the same: git, diff, a C and C++ compiler, ninja,
+pkg-config, Python, CMake, bubblewrap, and the development files for glib,
+pixman, libgcrypt, libseccomp and zlib. `emulator/qemu/build.sh` lists
+anything missing.
+
+Install ESP-IDF 6.x for the ESP32-C3 with Espressif's
+[Linux setup guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c3/get-started/linux-macos-setup.html).
+`scripts/build-firmware.sh` finds it through `export.sh`, `$IDF_ACTIVATE`,
+`$IDF_PATH`, an EIM install in `~/.espressif`, or `~/esp/esp-idf`. To run firmware someone
+else built, you only need esptool 5 or later.
+
+Then, from the top of the repository, build QEMU, the firmware and the
+tools, and run the tests:
+
+```bash
+emulator/qemu/build.sh
+```
+
+```bash
+scripts/build-firmware.sh
+```
+
+```bash
+cmake -B build && cmake --build build
+```
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+* Building QEMU downloads about 200 MB and takes several minutes.
+* `build-firmware.sh` builds the example robots and the tests' firmware;
+  name projects to build only those, or your own.
+* CMake finds esptool in ESP-IDF's environment, or in `python3`;
+  `-DS2W_ESPTOOL_PYTHON=PATH` picks another Python.
+* There are 129 tests. Those whose firmware is not built are skipped, and so
+  is the one that needs Webots. With CMake before 3.20, run `ctest` inside
+  `build`.
+
+It has been built and tested on NixOS, Fedora 45, Ubuntu 22.04 and
+Alpine 3.24 (x86-64, December 2026), the current version on NixOS only.
+ARM64, Debian, Arch and Ubuntu 23.10 or later have not been tried.
+
+### The sandbox
+
+The tools run QEMU inside bubblewrap, which needs unprivileged user
+namespaces. Hardened kernels, Ubuntu 23.10 and later, and most containers
+and CI runners turn them off. To check:
+
+```bash
+bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true && echo works
+```
+
+Where it does not work, the tools refuse to run and say why. `--no-sandbox`
+runs QEMU without it, behind its own seccomp filter only, and the tests then
+skip the isolation test.
+
+## Try it
+
+Race the saboteur against the explorer, and write a page to watch it:
+
+```bash
+./build/competition/s2w --match --elf firmware/examples/saboteur/build/saboteur.elf --elf firmware/examples/explorer/build/explorer.elf --seed 1 --html match.html
+```
+
+Open `match.html` in a browser. For a tournament, list the robots in a
+file, `robots.txt`:
+
+```
+saboteur  firmware/examples/saboteur/build/saboteur.elf
+explorer  firmware/examples/explorer/build/explorer.elf
+wall      firmware/examples/wall_follower/build/wall_follower.elf
+```
+
+```bash
+./build/competition/s2w robots.txt --out results --allerretour 2
+```
+
+Then open `results/index.html`: the standings, and every match to watch.
+
+## Read next
+
+| To | Read |
+|---|---|
+| write a robot | [Writing a robot](docs/robots.md) |
+| run matches and tournaments, watch them, change the rules | [Running a competition](docs/competition.md) |
+| understand or change the platform | [How it works](docs/internals.md) |

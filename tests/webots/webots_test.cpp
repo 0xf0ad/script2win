@@ -713,7 +713,7 @@ TEST(a_replay_read_as_it_is_written_is_the_one_read_whole) {
     CHECK(same_replay(&growing, &whole));
 }
 
-/* Writes `text` to the end of `f` and flushes it, as s2w-match does each line. */
+/* Writes `text` to the end of `f` and flushes it, as s2w --match does each line. */
 static void write_now(FILE *f, const char *text) {
     CHECK(fputs(text, f) >= 0 && fflush(f) == 0);
 }

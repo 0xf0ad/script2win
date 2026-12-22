@@ -24,7 +24,7 @@
 #define S2W_DEFAULT_DIRECTOR ""
 #endif
 
-/* How long --follow waits for s2w-match to write the replay's header. */
+/* How long --follow waits for s2w --match to write the replay's header. */
 static const int HEADER_WAIT_SECONDS = 60;
 
 static const char usage[] =
@@ -37,7 +37,7 @@ static const char usage[] =
     "  arrow keys step a round (with shift, ten), Home and End jump, + and - change the\n"
     "  speed, R shows the sensor readings. The project gets a copy of the director this\n"
     "  build made, if Webots was found when it was configured.\n"
-    "  --follow             for a match s2w-match is recording, or about to: wait for the\n"
+    "  --follow             for a match s2w --match is recording, or about to: wait for the\n"
     "                       replay's first line (if the file holds a finished match, for\n"
     "                       a new one recorded over it), then have the director follow\n"
     "                       the file, showing each round once its line is written\n"
@@ -104,7 +104,7 @@ static bool known_speed(int speed) {
 
 /*
  * If the replay holds a finished match, waits up to HEADER_WAIT_SECONDS for
- * s2w-match to start recording a new one over it: following, the world must
+ * s2w --match to start recording a new one over it: following, the world must
  * be made from the match being played, not the one before. False if none
  * comes.
  */
@@ -117,7 +117,7 @@ static bool wait_for_new_match(const char *replay) {
     if (stat(replay, &first) != 0 || s2w_webots_load(replay, &old, error, sizeof error) != 0 ||
         !old.ended)
         return true;
-    printf("s2w-webots: %s holds a finished match; waiting for s2w-match to record a new one "
+    printf("s2w-webots: %s holds a finished match; waiting for s2w --match to record a new one "
            "over it\n", replay);
     fflush(stdout);
     for (int tenths = 0; tenths < HEADER_WAIT_SECONDS * 10; tenths++) {
@@ -136,7 +136,7 @@ static bool wait_for_header(const char *replay) {
         if (tenths == HEADER_WAIT_SECONDS * 10)
             return false;
         if (tenths == 0) {
-            printf("s2w-webots: waiting for s2w-match to start writing %s\n", replay);
+            printf("s2w-webots: waiting for s2w --match to start writing %s\n", replay);
             fflush(stdout);
         }
         nanosleep(&pause, NULL);
@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
     }
     if (play.follow && !wait_for_header(replay)) {
         fprintf(stderr, "s2w-webots: %s has no whole first line after %d seconds; start "
-                "s2w-match --record %s first\n", replay, HEADER_WAIT_SECONDS, replay);
+                "s2w --match --record %s first\n", replay, HEADER_WAIT_SECONDS, replay);
         return 1;
     }
     if (s2w_webots_read_replay(replay, &scene, error, sizeof error) != 0) {

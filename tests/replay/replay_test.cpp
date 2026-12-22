@@ -1,5 +1,5 @@
 /*
- * Replays, tournaments and the viewer page (docs/replay.md, docs/tournament.md).
+ * Replays, tournaments and the viewer page (docs/competition.md, docs/internals.md).
  *
  * The first tests need nothing but the libraries: the JSON writer and reader,
  * SHA-256, who wins a match, the schedule, results lines, standings and the
@@ -568,7 +568,7 @@ TEST(the_viewer_looks_up_only_elements_its_page_has) {
     CHECK(lookups > 50);
 }
 
-/* ---- ability use (docs/abilities.md) ------------------------------------ */
+/* ---- ability use (docs/competition.md) ---------------------------------- */
 
 static void append(std::vector<char> *out, const char *text) {
     out->insert(out->end(), text, text + strlen(text));
@@ -936,7 +936,7 @@ TEST(a_recorded_match_plays_again_the_same) {
     for (size_t i = 0; i < lines.size(); i++)
         CHECK(memchr(lines[i].data(), '<', lines[i].size()) == NULL);
 
-    CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+    CHECK_MSG(s2w_replay_verify(path, &h, &v, error, sizeof error) == 0, "%s", error);
     CHECK_MSG(v.same, "line %zu: %s", v.line, v.detail);
     CHECK_EQ(v.lines, lines.size());
 
@@ -946,7 +946,7 @@ TEST(a_recorded_match_plays_again_the_same) {
     lines = lines_of(path);
     for (size_t i = 0; i < lines.size(); i++)
         CHECK(!contains(&lines[i], "\"console\""));
-    CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+    CHECK_MSG(s2w_replay_verify(path, &h, &v, error, sizeof error) == 0, "%s", error);
     CHECK(v.same);
 }
 
@@ -973,7 +973,7 @@ TEST(a_match_of_four_robots_records_and_plays_again_the_same) {
     CHECK(s2w_json_element(s2w_json_member(header, "starts"), 3).text != NULL);
     CHECK(s2w_json_element(s2w_json_member(end, "finished"), 3).text != NULL);
     CHECK(s2w_json_element(s2w_json_member(end, "path_left"), 3).text != NULL);
-    CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+    CHECK_MSG(s2w_replay_verify(path, &h, &v, error, sizeof error) == 0, "%s", error);
     CHECK_MSG(v.same, "line %zu: %s", v.line, v.detail);
     CHECK_EQ(v.lines, lines.size());
 }
@@ -985,7 +985,6 @@ TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
     char path[PATH_MAX];
     char changed[PATH_MAX];
     char error[4096];
-    const char *other[2] = {explorer_elf, NULL};
     std::vector<std::vector<char> > lines;
     std::vector<std::vector<char> > edit;
 
@@ -1009,7 +1008,7 @@ TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
         edit[21].erase(edit[21].begin() + (long)at, edit[21].begin() + (long)(at + battery.len));
         edit[21].insert(edit[21].begin() + (long)at, '7');
         write_lines(changed, &edit);
-        CHECK_MSG(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+        CHECK_MSG(s2w_replay_verify(changed, &h, &v, error, sizeof error) == 0, "%s", error);
         CHECK(!v.same);
         CHECK_EQ(v.line, 22u);
         CHECK_EQ(v.round, 20);
@@ -1021,20 +1020,20 @@ TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
     edit = lines;
     edit.erase(edit.begin() + 10);
     write_lines(changed, &edit);
-    CHECK(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) == 0);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) == 0);
     CHECK(!v.same && v.line == 11);
     CHECK_MSG(strcmp(v.detail, "recorded round 10, now round 9") == 0, "%s", v.detail);
     /* The last lines cut off; and lines added at the end. */
     edit = lines;
     edit.resize(edit.size() - 2);
     write_lines(changed, &edit);
-    CHECK(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) == 0);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) == 0);
     CHECK(!v.same && v.line == lines.size() - 1);
     CHECK_MSG(strstr(v.detail, "went on after the replay ends") != NULL, "%s", v.detail);
     edit = lines;
     edit.push_back(lines.back());
     write_lines(changed, &edit);
-    CHECK(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) == 0);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) == 0);
     CHECK(!v.same && v.line == lines.size() + 1);
     CHECK_MSG(strstr(v.detail, "ended before the replay does") != NULL, "%s", v.detail);
     /* A header that does not match its own settings. */
@@ -1046,14 +1045,23 @@ TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
         seed[9] = '4';
     }
     write_lines(changed, &edit);
-    CHECK(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) == 0);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) == 0);
     CHECK(!v.same && v.line == 1 && v.round == -1);
-    /* Other firmware is refused before anything is played. */
-    CHECK(s2w_replay_verify(path, &h, other, &v, error, sizeof error) != 0);
+    /* Firmware other than the one recorded is refused before anything is played. */
+    edit = lines;
+    {
+        char *sha = strstr(edit[0].data(), "\"sha256\":\"");
+
+        CHECK(sha != NULL);
+        sha += strlen("\"sha256\":\"");
+        *sha = *sha == '0' ? '1' : '0';
+    }
+    write_lines(changed, &edit);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) != 0);
     CHECK_MSG(strstr(error, "is not the firmware that was recorded") != NULL, "%s", error);
     /* So is a file that is not a replay. */
     write_text(changed, "{\"format\":\"other\"}\n", 19);
-    CHECK(s2w_replay_verify(changed, &h, NULL, &v, error, sizeof error) != 0);
+    CHECK(s2w_replay_verify(changed, &h, &v, error, sizeof error) != 0);
     CHECK_MSG(strstr(error, "not a script2win replay") != NULL, "%s", error);
 }
 
@@ -1083,12 +1091,12 @@ TEST(a_replay_finds_firmware_named_relative_to_itself) {
     record(&h, path, robots, 0, NULL);
     /* Played again from somewhere else, it still finds fw/ beside the replay. */
     CHECK(chdir("/") == 0);
-    CHECK_MSG(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) == 0, "%s", error);
+    CHECK_MSG(s2w_replay_verify(path, &h, &v, error, sizeof error) == 0, "%s", error);
     CHECK(v.same);
     snprintf(path, sizeof path, "%s/%s", dir, as[1]);
     CHECK(unlink(path) == 0);
     snprintf(path, sizeof path, "%s/match.jsonl", dir);
-    CHECK(s2w_replay_verify(path, &h, NULL, &v, error, sizeof error) != 0);
+    CHECK(s2w_replay_verify(path, &h, &v, error, sizeof error) != 0);
     CHECK_MSG(strstr(error, "two.elf") != NULL, "%s", error);
 }
 

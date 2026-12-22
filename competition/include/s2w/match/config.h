@@ -1,6 +1,6 @@
 /*
  * Match settings in a TOML file. configs/default.toml lists every key with
- * its default and meaning; docs/configuration.md explains them.
+ * its default and meaning; docs/competition.md lists them.
  *
  * A file may set any of the keys; the others keep the values already in the
  * config (normally s2w_match_config_init()'s). Only the part of TOML these
@@ -13,7 +13,6 @@
 #define S2W_MATCH_CONFIG_H
 
 #include <stddef.h>
-#include <stdio.h>
 
 #include <vector>
 
@@ -27,10 +26,7 @@ int s2w_match_config_load(S2wMatchConfig *config, const char *path, char *error,
 int s2w_match_config_parse(S2wMatchConfig *config, const char *text, size_t len,
                            const char *name, char *error, size_t error_size);
 
-/* Writes every setting as TOML that loads back to the same values. */
-void s2w_match_config_write(const S2wMatchConfig *config, FILE *out);
-
-/* The same, as text in `out` (not NUL-terminated). */
+/* Every setting as TOML that loads back to the same values, in `out` (not NUL-terminated). */
 void s2w_match_config_format(const S2wMatchConfig *config, std::vector<char> *out);
 
 #endif

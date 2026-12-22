@@ -46,7 +46,7 @@ else
     elif [[ -f $HOME/esp/esp-idf/export.sh ]]; then
         load_export "$HOME/esp/esp-idf/export.sh"
     else
-        echo "error: ESP-IDF 6.x not found. Install it (see docs/building.md), then" >&2
+        echo "error: ESP-IDF 6.x not found. Install it (see README.md), then" >&2
         echo "source its export.sh, or set IDF_PATH or IDF_ACTIVATE." >&2
         exit 1
     fi

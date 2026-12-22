@@ -2,7 +2,7 @@
  * script2win participant SDK.
  *
  * Firmware drives its robot through these calls only; the SDK speaks the
- * text protocol on UART1 (docs/firmware-sdk.md) and hides it.
+ * text protocol on UART1 (docs/internals.md) and hides it.
  *
  * A match runs in rounds. At the start of every round the host tells the
  * robot the round number and its status; the firmware then has one round's
@@ -21,7 +21,7 @@
  * the robot shuts down for the rest of the match. RobotStatus.battery says
  * what is left and MatchInfo the prices.
  *
- * Four abilities sabotage the other robots (docs/abilities.md): SPEAKER
+ * Four abilities sabotage the other robots (docs/robots.md): SPEAKER
  * scrambles their distance sensors, JAMMER misleads their radar, HAMMER slows
  * one down, HACKER finds out where the nearest is. Each also takes instructions from the
  * next round's budget (at most all of it: then the firmware does not run in
@@ -62,7 +62,7 @@ typedef enum {
     STOP = 4,          /* do nothing this round (the default) */
 } Movement;
 
-/* Sabotage abilities; docs/abilities.md has the rules. */
+/* Sabotage abilities; docs/robots.md has the rules. */
 typedef enum {
     ABILITY_NONE = 0,
     ABILITY_SPEAKER = 1, /* robots within reach read random distances for a while */

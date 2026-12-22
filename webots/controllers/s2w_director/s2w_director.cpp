@@ -24,7 +24,7 @@
  * over it since would.
  *
  * Given --follow (s2w-webots --follow), it follows
- * the replay while s2w-match is still writing it: it reads the file again at
+ * the replay while s2w --match is still writing it: it reads the file again at
  * each step, takes only whole lines, and when it reaches the newest round
  * waits there for the next; End jumps to the newest and goes on following.
  * It only reads the file, so it can fall behind the match but never slow it.
@@ -99,7 +99,7 @@ typedef struct Marker {
 
 typedef struct Director {
     S2wWebotsReplay replay;
-    bool follow;              /* the replay is followed while s2w-match writes it */
+    bool follow;              /* the replay is followed while s2w --match writes it */
     S2wWebotsTail tail;       /* ... from here */
     char trouble[300];        /* why it stopped following early; "" if it has not */
     double cell;              /* a cell's side, in metres */
@@ -139,7 +139,7 @@ static bool live(const Director *d) {
     return d->follow && !d->replay.closed && d->trouble[0] == '\0';
 }
 
-/* Reads the lines s2w-match has written since the last step, when following. */
+/* Reads the lines s2w --match has written since the last step, when following. */
 static void read_more(Director *d) {
     char error[256];
 

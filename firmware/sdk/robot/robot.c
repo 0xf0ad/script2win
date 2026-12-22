@@ -1,6 +1,6 @@
 /*
  * The participant SDK: robot.h's calls on top of the UART1 text protocol
- * described in docs/firmware-sdk.md.
+ * described in docs/internals.md.
  *
  * Parsing and formatting are written out by hand rather than with scanf and
  * printf, because every instruction counts against the robot's budget.

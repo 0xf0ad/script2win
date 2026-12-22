@@ -234,16 +234,8 @@ TEST(link_formats_ability_and_hack_lines) {
 /* The settings written as TOML, for comparing two configs. */
 static std::vector<char> settings_text(const S2wMatchConfig *c) {
     std::vector<char> text;
-    char buffer[1024];
-    FILE *f = tmpfile();
-    size_t n;
 
-    CHECK(f != NULL);
-    s2w_match_config_write(c, f);
-    rewind(f);
-    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
-        text.insert(text.end(), buffer, buffer + n);
-    fclose(f);
+    s2w_match_config_format(c, &text);
     text.push_back('\0');
     return text;
 }

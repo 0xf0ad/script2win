@@ -116,9 +116,6 @@ int s2w_match_round(S2wMatch *match, S2wMatchRound *log);
  */
 bool s2w_match_over(const S2wMatch *match);
 
-/* Boots, then plays rounds until the match is over. */
-int s2w_match_play(S2wMatch *match);
-
 const S2wWorld *s2w_match_world(const S2wMatch *match);
 
 /* The settings the match was opened with. */

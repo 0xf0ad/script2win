@@ -1,14 +1,14 @@
 # script2win match settings: the defaults, written out.
 #
-#   s2w-match --config configs/default.toml --elf robot.elf
+#   s2w --match --config configs/default.toml --elf robot.elf
 #
 # Every key is optional; a key left out keeps its default. Values are whole
-# numbers. docs/configuration.md explains each one; docs/energy.md explains
-# the energy model and how its prices were chosen.
+# numbers. docs/competition.md lists them; docs/robots.md explains the
+# rules they set.
 
 [simulation]
-# Maze, sensor noise, tie-breaks and each robot's hardware RNG. The command
-# line's --seed overrides it.
+# Maze, sensor noise, tie-breaks and each robot's hardware RNG. s2w sets it
+# from --seed, or from the time.
 seed = 1
 # Instruction slots (ticks) each robot gets per round. A busy CPU executes one
 # instruction per tick; a sleeping one lets them pass. Unused ticks are lost.
@@ -43,14 +43,14 @@ radar_noise_mm = 50
 [energy]
 # In whole energy units: the brief's example values times 100,000, so one
 # instruction costs one unit. A turn costs half a move because it takes half
-# as long. docs/energy.md has the measurements behind these values.
+# as long. docs/robots.md explains the energy rules.
 initial_battery = 100_000_000      # 0: no battery (use is still counted)
 cpu_energy_per_instruction = 1     # boot included; sleeping costs nothing
 motor_energy_per_move = 50_000     # per cell, when the move starts
 motor_energy_per_turn = 25_000     # per quarter turn, when it starts
 sensor_energy_per_read = 10_000    # four distances and the radar
 
-# The four sabotage abilities (docs/abilities.md). Every one costs energy
+# The four sabotage abilities (docs/robots.md). Every one costs energy
 # and instructions: those run on the user's CPU, come out of its next round's
 # budget (all of it at most: then it does not run in that round) and are
 # charged like its own. An ability can be used again

@@ -1,7 +1,7 @@
 /*
  * The robot link, host side: reading the requests a firmware writes to its
  * UART1 and formatting the lines sent back. Plain text, one request or reply
- * per line; docs/firmware-sdk.md describes the protocol.
+ * per line; docs/internals.md describes the protocol.
  *
  * Firmware -> host:
  *   HELLO <version>            the SDK started (after boot or a reboot)

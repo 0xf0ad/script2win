@@ -1,5 +1,5 @@
 /*
- * The four sabotage abilities (docs/abilities.md).
+ * The four sabotage abilities (docs/robots.md).
  *
  * An ability is judged on the state at the start of the round it is asked
  * for in, like a movement, and its effects start in the next round. So two

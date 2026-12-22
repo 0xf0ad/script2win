@@ -1,6 +1,6 @@
 #!/bin/sh
 # The director in Webots, from end to end: a short match recorded with
-# s2w-match, a project written by s2w-webots, and Webots run on it, fast and
+# s2w --match, a project written by s2w-webots, and Webots run on it, fast and
 # without rendering, with the director in its checking mode. The director
 # places every robot and marker round by round, with the sensor readings
 # shown, reads them back from Webots, and quits with status 0 only if each
@@ -16,10 +16,10 @@
 # one with no rounds. Exits 77 (skipped) without Webots, QEMU or the example
 # firmware.
 #
-#   director_test.sh S2W-MATCH S2W-WEBOTS SOURCE-DIR QEMU BWRAP DIRECTOR
+#   director_test.sh S2W S2W-WEBOTS SOURCE-DIR QEMU BWRAP DIRECTOR
 set -eu
 
-match=$1
+s2w=$1
 webots=$2
 src=$3
 qemu=$4
@@ -73,7 +73,7 @@ recording() {
         "$dir/$1/worlds/match.wbt" > "$dir/webots.log" 2>&1
 }
 
-# Writes the recorded match to DIR/live.jsonl as s2w-match would, but slowly:
+# Writes the recorded match to DIR/live.jsonl as s2w --match would, but slowly:
 # the header, then, once the director has started, each line in two writes.
 feed() {
     head -n 1 "$dir/match.jsonl"
@@ -91,10 +91,12 @@ feed() {
     done
 }
 
-"$match" --elf "$src/firmware/examples/saboteur/build/saboteur.elf" \
+printf '[simulation]\nmaximum_rounds = 150\n[maze]\nwidth = 7\nheight = 5\n' \
+    > "$dir/small.toml"
+"$s2w" --match --elf "$src/firmware/examples/saboteur/build/saboteur.elf" \
     --elf "$src/firmware/examples/explorer/build/explorer.elf" \
-    --size 7x5 --seed 3 --rounds 150 $sandbox --record "$dir/match.jsonl" \
-    > "$dir/match.log" 2>&1 || { cat "$dir/match.log"; fail "s2w-match did not finish"; }
+    --config "$dir/small.toml" --seed 3 $sandbox --record "$dir/match.jsonl" \
+    > "$dir/match.log" 2>&1 || { cat "$dir/match.log"; fail "s2w --match did not finish"; }
 rounds=$(grep -c '"round":' "$dir/match.jsonl")
 [ "$rounds" -gt 20 ] || fail "the replay has only $rounds rounds"
 

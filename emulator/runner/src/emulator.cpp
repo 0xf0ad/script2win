@@ -252,7 +252,7 @@ static int fail(S2wEmu *emu, const char *what) {
     sandbox_failed = emu->sandboxed && strstr(emu->stderr_tail, "bwrap:") != NULL;
     snprintf(emu->error, sizeof emu->error, "%s%s%s%s", what,
              emu->stderr_len > 0 ? "\nstderr: " : "", emu->stderr_tail,
-             sandbox_failed ? "\n(the bubblewrap sandbox failed; see docs/building.md)" : "");
+             sandbox_failed ? "\n(the bubblewrap sandbox failed; see README.md)" : "");
     shutdown_qemu(emu);
     return S2W_EMU_FAILED;
 }

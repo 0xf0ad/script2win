@@ -592,8 +592,8 @@ static bool compare_line(void *context, const char *line, size_t len) {
     return false;
 }
 
-int s2w_replay_verify(const char *path, const S2wHost *host, const char *const *elves,
-                      S2wVerifyResult *result, char *error, size_t error_size) {
+int s2w_replay_verify(const char *path, const S2wHost *host, S2wVerifyResult *result,
+                      char *error, size_t error_size) {
     std::vector<char> text;
     std::vector<char> settings;
     S2wEntrant robots[S2W_MAX_ROBOTS];
@@ -669,9 +669,7 @@ int s2w_replay_verify(const char *path, const S2wHost *host, const char *const *
             snprintf(error, error_size, "%s: robot %d is not described", path, count);
             return -1;
         }
-        if (elves != NULL && elves[count] != NULL)
-            load = elves[count];
-        else if (firmware[0] == '/')
+        if (firmware[0] == '/')
             load = firmware;
         else
             snprintf(full, sizeof full, "%s/%s", dir, firmware);
@@ -689,12 +687,6 @@ int s2w_replay_verify(const char *path, const S2wHost *host, const char *const *
                  count == 0 ? "no" : "too many");
         return -1;
     }
-    for (int i = count; elves != NULL && i < S2W_MAX_ROBOTS; i++)
-        if (elves[i] != NULL) {
-            snprintf(error, error_size, "%s has %d robot%s, but firmware was given for "
-                     "robot %d", path, count, count == 1 ? "" : "s", i);
-            return -1;
-        }
 
     config.robot_count = count;
     result->same = true;

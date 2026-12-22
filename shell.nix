@@ -1,5 +1,5 @@
 # Build and test dependencies (NixOS / Nix users). ESP-IDF is not included:
-# install it separately. Other distributions: see docs/building.md.
+# install it separately. Other distributions: see README.md.
 { pkgs ? import <nixpkgs> { } }:
 
 pkgs.mkShell {

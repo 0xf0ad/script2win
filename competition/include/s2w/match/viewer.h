@@ -1,7 +1,7 @@
 /*
  * The match viewer (viewer/viewer.html), built into the tools: one HTML file
  * with its styles and script inside, which shows a replay or a tournament
- * (docs/replay.md). It needs no server and nothing from the network.
+ * (docs/competition.md). It needs no server and nothing from the network.
  */
 #ifndef S2W_MATCH_VIEWER_H
 #define S2W_MATCH_VIEWER_H

@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <vector>
@@ -421,11 +422,4 @@ void s2w_match_config_format(const S2wMatchConfig *config, std::vector<char> *ou
         else
             add(out, "%s = %" PRIu64 "\n", f->key, get(config, f));
     }
-}
-
-void s2w_match_config_write(const S2wMatchConfig *config, FILE *out) {
-    std::vector<char> text;
-
-    s2w_match_config_format(config, &text);
-    fwrite(text.data(), 1, text.size(), out);
 }

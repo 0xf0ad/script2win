@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     if (o.sandbox && s2w_emu_check_sandbox(S2W_DEFAULT_BWRAP, error, sizeof(error)) != S2W_EMU_OK) {
         fprintf(stderr, "s2w-emu: the sandbox is not available: %s\n"
                         "Install bubblewrap and allow unprivileged user namespaces "
-                        "(see docs/building.md), or pass --no-sandbox.\n", error);
+                        "(see README.md), or pass --no-sandbox.\n", error);
         return 1;
     }
 

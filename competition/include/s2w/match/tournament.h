@@ -1,5 +1,5 @@
 /*
- * Round-robin tournaments (docs/tournament.md): who plays whom, the results
+ * Round-robin tournaments (docs/competition.md): who plays whom, the results
  * file, and the standings.
  *
  * Every pair of entrants meets on each seed twice, once in each starting

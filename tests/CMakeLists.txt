@@ -57,11 +57,10 @@ target_link_libraries(replay_tests PRIVATE s2w_match s2w_defaults s2w_style)
 target_compile_definitions(replay_tests PRIVATE S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 s2w_add_tests(replay_tests ${CMAKE_CURRENT_SOURCE_DIR}/replay/replay_test.cpp replay 300)
 
-add_test(NAME replay.tournament_from_end_to_end
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/replay/tournament_test.sh
-            $<TARGET_FILE:s2w-tournament> ${PROJECT_SOURCE_DIR} ${S2W_QEMU} "${S2W_BWRAP}"
-            $<TARGET_FILE:s2w-abilities>)
-set_tests_properties(replay.tournament_from_end_to_end PROPERTIES TIMEOUT 600
+add_test(NAME replay.s2w_from_end_to_end
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/replay/s2w_test.sh
+            $<TARGET_FILE:s2w> ${PROJECT_SOURCE_DIR} ${S2W_QEMU} "${S2W_BWRAP}")
+set_tests_properties(replay.s2w_from_end_to_end PROPERTIES TIMEOUT 600
     SKIP_RETURN_CODE 77)
 
 # ---- Webots worlds from replays: no Webots needed ----
@@ -79,7 +78,7 @@ else()
 endif()
 add_test(NAME webots.director_from_end_to_end
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/webots/director_test.sh
-            $<TARGET_FILE:s2w-match> $<TARGET_FILE:s2w-webots> ${PROJECT_SOURCE_DIR}
+            $<TARGET_FILE:s2w> $<TARGET_FILE:s2w-webots> ${PROJECT_SOURCE_DIR}
             ${S2W_QEMU} "${S2W_BWRAP}" "${director}")
 set_tests_properties(webots.director_from_end_to_end PROPERTIES TIMEOUT 900
     SKIP_RETURN_CODE 77)

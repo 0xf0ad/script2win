@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>script2win</title>
 <!--
-  The script2win match viewer (docs/replay.md). One file, no network: the
+  The script2win match viewer (docs/competition.md). One file, no network: the
   tools copy it into every replay page and tournament page they write, with
   the data in the s2w-data element near the end. The one thing it looks for
   outside itself is a background picture, in tsawer/; it does without.
@@ -71,7 +71,7 @@
   --tip: linear-gradient(180deg, #ffffff, #e8edf3);
   --notice: #fff5d4;
   --notice-line: #d6b04a;
-  /* Eight robot colours (validated: docs/replay.md) and the text that reads on each. */
+  /* Eight robot colours, checked for contrast in light and dark, and the text on each. */
   --robot0: #00809c;
   --robot1: #e07800;
   --robot2: #8247b4;
@@ -2287,8 +2287,17 @@ systemDark.addEventListener('change', function () {
 
 /* ---- the background ------------------------------------------------------- */
 
-/* The names of the pictures in tsawer/, which the build fills in (competition/CMakeLists.txt). */
-var PICTURES = '@S2W_PICTURES@';
+/*
+ * The names of the pictures in tsawer/, separated by '/'. The build fills in BUILT from the folder
+ * (competition/CMakeLists.txt). This file opened as it is, from viewer/, cannot list the folder,
+ * so it uses the names below instead: keep them in step with tsawer/.
+ */
+var BUILT = '@S2W_PICTURES@';
+var PICTURES = BUILT.charAt(0) !== '@' ? BUILT :
+    'asadal_stock_420.jpg/asadal_stock_435.jpg/asadal_stock_438.jpg/asadal_stock_462.jpg/' +
+    'asadal_stock_475.jpg/asadal_stock_534.jpg/asadal_stock_762.jpg/elevator.jpg/' +
+    'elijah_10.jpg/elijah_3.jpg/miscellaneous_1.jpg/miscellaneous_112.jpg/' +
+    'miscellaneous_161.jpg/rl_1.jpg/windows_7_174.jpg';
 
 /*
  * Shows one of the pictures, chosen at random, behind the page. tsawer/ is looked for beside the

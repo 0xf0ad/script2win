@@ -98,7 +98,7 @@ extern const int s2w_webots_speeds[S2W_WEBOTS_SPEEDS];
 
 /* How the director is to play the match: s2w-webots's options. */
 typedef struct S2wWebotsPlay {
-    bool follow;           /* follow the replay while s2w-match is still writing it */
+    bool follow;           /* follow the replay while s2w --match is still writing it */
     int speed;             /* rounds a second to start at, one of s2w_webots_speeds; 0: the
                               default */
     bool readings;         /* start with the sensor readings shown */
@@ -130,7 +130,7 @@ int s2w_webots_write_project(const char *dir, const S2wWebotsScene *scene, const
                              size_t error_size);
 
 /*
- * Whether the replay at `path` has a whole first line yet. s2w-match writes
+ * Whether the replay at `path` has a whole first line yet. s2w --match writes
  * the header before the match starts, so a reader following a match waits
  * for it.
  */
@@ -224,7 +224,7 @@ int s2w_webots_begin(const char *line, size_t len, S2wWebotsReplay *replay, char
 size_t s2w_webots_add(S2wWebotsReplay *replay, const char *text, size_t len, bool finished);
 
 /*
- * Follows a replay while s2w-match writes it. Open it with
+ * Follows a replay while s2w --match writes it. Open it with
  * s2w_webots_tail_open(); each s2w_webots_tail() then reads what has been
  * written since, and adds its whole lines to a replay.
  */

@@ -25,14 +25,14 @@ void s2w_world_config_init(S2wWorldConfig *c) {
     c->distance_noise_mm = 10;
     c->radar_range_mm = 0;
     c->radar_noise_mm = 50;
-    /* The brief's example values, in units of 1/100000 (docs/energy.md). */
+    /* The brief's example values, in units of 1/100000 (docs/robots.md). */
     c->energy.battery = 100000000;
     c->energy.per_instruction = 1;
     c->energy.per_move = 50000;
     c->energy.per_turn = 25000;
     c->energy.per_reading = 10000;
 
-    /* docs/abilities.md explains these. */
+    /* docs/robots.md explains these. */
     memset(c->ability, 0, sizeof c->ability);
     {
         S2wAbilityConfig *a = &c->ability[S2W_SPEAKER];

@@ -1,5 +1,5 @@
 /*
- * Ability use across many matches (docs/abilities.md): what each robot did
+ * Ability use across many matches (docs/competition.md): what each robot did
  * with each ability in each match, read from replays, and a summary that
  * asks whether an ability is overused.
  *
