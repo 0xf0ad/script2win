@@ -13,7 +13,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 add_library(s2w_style INTERFACE)
-target_compile_options(s2w_style INTERFACE -Wall -Wextra -fno-exceptions -fno-rtti)
+target_compile_options(s2w_style INTERFACE -Wall -Wextra -Wformat=2 -fno-exceptions -fno-rtti)
 
 # Produced by emulator/qemu/build.sh and scripts/build-firmware.sh.
 set(S2W_QEMU "${PROJECT_SOURCE_DIR}/.deps/qemu-build/qemu-system-riscv32"

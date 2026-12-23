@@ -416,6 +416,38 @@ TEST(a_project_folder_holds_the_world_its_protos_and_the_director) {
     CHECK_MSG(strstr(error, "a file is in the way") != NULL, "%s", error);
 }
 
+/* A folder from someone else may hold links: the files they lead to must stay as they were. */
+TEST(links_in_a_project_folder_are_replaced_not_followed) {
+    static const char *const files[] = {"worlds/match.wbt", "protos/S2wRobot.proto",
+                                        "protos/S2wStation.proto",
+                                        "controllers/s2w_director/s2w_director"};
+    std::vector<char> header;
+    S2wWebotsScene scene;
+    char dir[PATH_MAX], path[PATH_MAX * 2], director[PATH_MAX], mine[PATH_MAX], error[512];
+    struct stat st;
+
+    small_header(&header);
+    read_ok(&header, &scene);
+    scratch_path(director, sizeof director, "linked-director");
+    write_text(director, "#!/bin/sh\n");
+    scratch_path(mine, sizeof mine, "mine");
+    write_text(mine, "mine");
+    CHECK(chmod(mine, 0600) == 0);
+    scratch_path(dir, sizeof dir, "linked-project");
+    for (int twice = 0; twice < 2; twice++) {
+        CHECK_MSG(s2w_webots_write_project(dir, &scene, "/r/m.jsonl", NULL, director, error,
+                                           sizeof error) == 0, "%s", error);
+        for (int k = 0; k < 4; k++) {
+            snprintf(path, sizeof path, "%s/%s", dir, files[k]);
+            CHECK_MSG(lstat(path, &st) == 0 && S_ISREG(st.st_mode), "%s is not a file", path);
+            if (twice == 0)
+                CHECK(unlink(path) == 0 && symlink(mine, path) == 0);
+        }
+    }
+    CHECK(file_holds(mine, "mine", 4));
+    CHECK(stat(mine, &st) == 0 && (st.st_mode & 0777) == 0600);
+}
+
 TEST(a_replay_is_read_from_its_first_line) {
     std::vector<char> header;
     S2wWebotsScene scene;
@@ -1091,6 +1123,7 @@ static const TestCase tests[] = {
     TEST_ENTRY(the_director_is_given_the_replay_path),
     TEST_ENTRY(headers_no_match_could_write_are_refused),
     TEST_ENTRY(a_project_folder_holds_the_world_its_protos_and_the_director),
+    TEST_ENTRY(links_in_a_project_folder_are_replaced_not_followed),
     TEST_ENTRY(a_replay_is_read_from_its_first_line),
     TEST_ENTRY(robots_glide_between_the_cells_the_simulator_put_them_in),
     TEST_ENTRY(times_outside_the_match_show_its_first_and_last_rounds),

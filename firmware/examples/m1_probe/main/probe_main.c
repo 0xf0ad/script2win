@@ -41,6 +41,8 @@
 #define LINK UART_NUM_1 /* the robot link; the emulator reports it separately */
 
 /* Sends one printf-formatted line on the link (truncated to 126 bytes). */
+static void reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
 static void reply(const char *fmt, ...) {
     char line[128];
     va_list ap;

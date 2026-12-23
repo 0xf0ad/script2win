@@ -30,6 +30,9 @@ static const uint32_t marks[8] = {0x000000, 0x000000, 0xffffff, 0x000000,
 /* A heading's rotation about Z, in radians: (1 - d) quarter turns. */
 static const char *const headings[4] = {"1.570796327", "0", "-1.570796327", "3.141592654"};
 
+static int fail(char *error, size_t error_size, const char *format, ...)
+    __attribute__((format(printf, 3, 4)));
+
 static int fail(char *error, size_t error_size, const char *format, ...) {
     va_list args;
 
@@ -183,10 +186,12 @@ int s2w_webots_read_header(const char *line, size_t len, S2wWebotsScene *s, char
         read_robots(header, s, error, error_size) != 0)
         return -1;
     seed = s2w_json_member(header, "seed");
-    if (seed.text != NULL && seed.len < sizeof s->seed &&
-        strspn(seed.text, "0123456789") >= seed.len) {
+    if (seed.text != NULL && seed.len < sizeof s->seed) {
         memcpy(s->seed, seed.text, seed.len);
         s->seed[seed.len] = '\0';
+        /* Checked in the copy, which ends in a NUL: `line` need not. */
+        if (strspn(s->seed, "0123456789") != seed.len)
+            s->seed[0] = '\0';
     }
     return 0;
 }
@@ -304,6 +309,9 @@ uint32_t s2w_webots_mark_colour(int slot) {
 static void put(std::vector<char> *out, const char *text) {
     out->insert(out->end(), text, text + strlen(text));
 }
+
+static void putf(std::vector<char> *out, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
 
 static void putf(std::vector<char> *out, const char *format, ...) {
     char buf[512];
@@ -577,14 +585,27 @@ static int make_dir(const char *path, char *error, size_t error_size) {
                 why == EEXIST ? "a file is in the way" : strerror(why));
 }
 
-static int write_file(const char *path, const void *data, size_t len, char *error,
+/*
+ * Writes a new file, and with `runnable` lets everyone run it. What was there
+ * is removed, not opened: it could be a link to another file. Returns 0, or -1
+ * with `error` set.
+ */
+static int write_file(const char *path, const void *data, size_t len, bool runnable, char *error,
                       size_t error_size) {
-    FILE *f = fopen(path, "wb");
+    FILE *f;
     bool ok;
 
+    unlink(path);
+    f = fopen(path, "wbx");
     if (f == NULL)
         return fail(error, error_size, "cannot write %s: %s", path, strerror(errno));
     ok = fwrite(data, 1, len, f) == len;
+    /* Through the open file: `path` could name another file by now. */
+    if (runnable && fchmod(fileno(f), 0755) != 0) {
+        fail(error, error_size, "cannot make %s runnable: %s", path, strerror(errno));
+        fclose(f);
+        return -1;
+    }
     ok = fclose(f) == 0 && ok;
     if (!ok)
         return fail(error, error_size, "cannot write %s", path);
@@ -609,10 +630,8 @@ static int copy_director(const char *dir, const char *director, char *error, siz
         return fail(error, error_size, "the folder's path is too long");
     if (s2w_read_file(director, &program, error, error_size) != 0 ||
         make_dir(controllers, error, error_size) != 0 || make_dir(folder, error, error_size) != 0 ||
-        write_file(path, program.data(), program.size(), error, error_size) != 0)
+        write_file(path, program.data(), program.size(), true, error, error_size) != 0)
         return -1;
-    if (chmod(path, 0755) != 0)
-        return fail(error, error_size, "cannot make %s runnable: %s", path, strerror(errno));
     return 0;
 }
 
@@ -645,11 +664,11 @@ int s2w_webots_write_project(const char *dir, const S2wWebotsScene *scene, const
         make_dir(protos, error, error_size) != 0)
         return -1;
     s2w_webots_world(scene, replay, play, &world);
-    if (write_file(world_path, world.data(), world.size(), error, error_size) != 0 ||
-        write_file(robot_path, s2w_webots_robot_proto, s2w_webots_robot_proto_size, error,
+    if (write_file(world_path, world.data(), world.size(), false, error, error_size) != 0 ||
+        write_file(robot_path, s2w_webots_robot_proto, s2w_webots_robot_proto_size, false, error,
                    error_size) != 0 ||
-        write_file(station_path, s2w_webots_station_proto, s2w_webots_station_proto_size, error,
-                   error_size) != 0)
+        write_file(station_path, s2w_webots_station_proto, s2w_webots_station_proto_size, false,
+                   error, error_size) != 0)
         return -1;
     if (director != NULL && copy_director(dir, director, error, error_size) != 0)
         return -1;

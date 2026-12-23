@@ -402,6 +402,9 @@ const char *s2w_ability_verdict_text(S2wAbilityVerdict verdict) {
 
 /* ---- the report --------------------------------------------------------- */
 
+static void say(std::vector<char> *out, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
+
 static void say(std::vector<char> *out, const char *format, ...) {
     char buf[512];
     va_list ap;

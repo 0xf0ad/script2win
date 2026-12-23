@@ -91,7 +91,7 @@ ctest --test-dir build --output-on-failure
   name projects to build only those, or your own.
 * CMake finds esptool in ESP-IDF's environment, or in `python3`;
   `-DS2W_ESPTOOL_PYTHON=PATH` picks another Python.
-* There are 129 tests. Those whose firmware is not built are skipped, and so
+* There are 130 tests. Those whose firmware is not built are skipped, and so
   is the one that needs Webots. With CMake before 3.20, run `ctest` inside
   `build`.
 

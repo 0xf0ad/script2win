@@ -1,8 +1,9 @@
 #!/bin/sh
 # s2w from end to end (docs/competition.md): a tournament
 # played twice, with different numbers of matches at once, gives the same
-# files; one stopped part way through and resumed gives them too; and the
-# standings come out the same when ranked again from results.jsonl.
+# files; one stopped part way through and resumed gives them too; links in the
+# folder are replaced, not written through; and the standings come out the
+# same when ranked again from results.jsonl.
 # --balence reads the replays, and those of several folders together, such
 # as the same maze with an ability switched off. The same --seed draws the
 # same mazes, another --seed other ones, and an old folder, with consecutive
@@ -95,6 +96,23 @@ rm "$dir/c/standings.txt" "$dir/c/index.html" "$dir/c"/matches/0009-*
 play c --jobs 2
 grep -q '5 played already, 7 to play' "$dir/c.log" || fail "c did not resume after 5 matches"
 diff -r "$dir/a" "$dir/c" || fail "the resumed tournament came out different"
+
+# Links in the folder are replaced, and the files they lead to left as they were.
+cp -r "$dir/a" "$dir/l"
+echo mine > "$dir/mine"
+head -n 11 "$dir/a/results.jsonl" > "$dir/moved"
+printf 'half a line' >> "$dir/moved"
+cp "$dir/moved" "$dir/moved-before"
+ln -sf "$dir/moved" "$dir/l/results.jsonl"
+for file in "$dir/l/standings.txt" "$dir/l/index.html" "$dir"/l/matches/0012-*; do
+    ln -s "$dir/mine" "$file.part"
+done
+play l --jobs 2
+grep -q '11 played already, 1 to play' "$dir/l.log" || fail "l did not resume after 11 matches"
+[ "$(cat "$dir/mine")" = mine ] || fail "a file was written through a link"
+cmp "$dir/moved-before" "$dir/moved" || fail "a linked results.jsonl was changed"
+[ -z "$(find "$dir/l" -type l)" ] || fail "links are left: $(find "$dir/l" -type l)"
+diff -r "$dir/a" "$dir/l" || fail "the tournament with links came out different"
 
 # --out alone ranks again from results.jsonl; --balence reads every replay once.
 cp "$dir/a/standings.txt" "$dir/standings.txt"

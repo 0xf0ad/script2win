@@ -322,11 +322,10 @@ bool s2w_json_get_text(S2wJsonSpan value, std::vector<char> *out) {
 bool s2w_json_get_string(S2wJsonSpan value, char *out, size_t size) {
     std::vector<char> text;
 
-    if (size == 0 || !decode(value, &text) || text.size() >= size ||
-        memchr(text.data(), '\0', text.size()) != NULL)
+    if (!s2w_json_get_text(value, &text) || text.size() > size ||
+        strlen(text.data()) + 1 != text.size())
         return false;
     memcpy(out, text.data(), text.size());
-    out[text.size()] = '\0';
     return true;
 }
 

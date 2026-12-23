@@ -12,6 +12,7 @@
  * --balence, reports how each ability was used. See docs/competition.md.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <pthread.h>
@@ -116,6 +117,22 @@ static bool parse_number(const char *s, uint64_t max, uint64_t *out) {
     return true;
 }
 
+/*
+ * Opens a new file at `path`. What is there is removed, not opened: it could be
+ * a link to another file. Returns NULL, with errno set, if it cannot.
+ */
+static FILE *create_file(const char *path) {
+    unlink(path);
+    return fopen(path, "wbxe");
+}
+
+/* Whether `path` is a symbolic link. */
+static bool is_link(const char *path) {
+    struct stat st;
+
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+}
+
 /* Writes `path` whole or not at all: through PATH.part, renamed. Returns 0 or -1. */
 static int write_file(const char *path, const char *data, size_t len) {
     char tmp[PATH_MAX + 8];
@@ -123,12 +140,12 @@ static int write_file(const char *path, const char *data, size_t len) {
     bool ok;
 
     snprintf(tmp, sizeof tmp, "%s.part", path);
-    f = fopen(tmp, "wbe");
+    f = create_file(tmp);
     if (f == NULL) {
         fprintf(stderr, "s2w: cannot write %s: %s\n", tmp, strerror(errno));
         return -1;
     }
-    ok = fwrite(data, 1, len, f) == len;
+    ok = len == 0 || fwrite(data, 1, len, f) == len;
     ok = fclose(f) == 0 && ok;
     if (!ok || rename(tmp, path) != 0) {
         fprintf(stderr, "s2w: cannot write %s\n", path);
@@ -147,20 +164,43 @@ static int make_dir(const char *path) {
     return 0;
 }
 
+/* Reads `f` to its end into `text`. Returns 0, or -1 on a read error. */
+static int read_open_file(FILE *f, std::vector<char> *text) {
+    char buf[65536];
+    size_t n;
+
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0)
+        text->insert(text->end(), buf, buf + n);
+    return ferror(f) ? -1 : 0;
+}
+
 /*
  * Starts `config` from --config, or from configs/default.toml if that file is
  * there, or else from the built-in defaults. Returns 0 or -1.
  */
 static int load_config(const char *path, S2wMatchConfig *config) {
+    std::vector<char> text;
     char error[1024];
+    FILE *f;
+    int rc;
 
     s2w_match_config_init(config);
-    if (path == NULL) {
-        if (access(S2W_DEFAULT_CONFIG, R_OK) != 0)
+    if (path != NULL) {
+        rc = s2w_match_config_load(config, path, error, sizeof error);
+    } else {
+        /* Opened once, not looked for and then opened: it could change in between. */
+        f = fopen(S2W_DEFAULT_CONFIG, "rbe");
+        if (f == NULL)
             return 0;
-        path = S2W_DEFAULT_CONFIG;
+        rc = read_open_file(f, &text);
+        fclose(f);
+        if (rc != 0)
+            snprintf(error, sizeof error, "%s: cannot read the file", S2W_DEFAULT_CONFIG);
+        else
+            rc = s2w_match_config_parse(config, text.data(), text.size(), S2W_DEFAULT_CONFIG,
+                                        error, sizeof error);
     }
-    if (s2w_match_config_load(config, path, error, sizeof error) != 0) {
+    if (rc != 0) {
         fprintf(stderr, "s2w: %s\n", error);
         return -1;
     }
@@ -644,29 +684,35 @@ static bool old_rule(const char *line, size_t len) {
 /*
  * Reads DIR/results.jsonl into `out`, checking each line against the schedule.
  * A line cut short by a crash is dropped, and with `repair` cut from the file,
- * so that its match is played again. Returns 0 or -1.
+ * so that its match is played again; a link there is then replaced by a file, so
+ * that results are not added to another one. Returns 0 or -1.
  */
 static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, bool repair) {
     std::vector<char> text;
     char path[PATH_MAX + 32];
-    char error[1024];
-    size_t at = 0;
+    size_t at = 0, size;
     int line = 0;
+    FILE *f;
+    int rc = 0;
 
     out->clear();
     snprintf(path, sizeof path, "%s/results.jsonl", t->dir);
-    if (access(path, F_OK) != 0)
-        return 0;
-    if (s2w_read_file(path, &text, error, sizeof error) != 0) {
-        fprintf(stderr, "s2w: %s\n", error);
+    f = fopen(path, "rbe");
+    if (f == NULL && errno != ENOENT) {
+        fprintf(stderr, "s2w: cannot read %s: %s\n", path, strerror(errno));
         return -1;
     }
+    if (f != NULL) {
+        rc = read_open_file(f, &text);
+        fclose(f);
+    }
+    if (rc != 0) {
+        fprintf(stderr, "s2w: error reading %s\n", path);
+        return -1;
+    }
+    size = text.size();
     while (!text.empty() && text.back() != '\n')
         text.pop_back();
-    if (repair && truncate(path, (off_t)text.size()) != 0) {
-        fprintf(stderr, "s2w: cannot repair %s: %s\n", path, strerror(errno));
-        return -1;
-    }
     while (at < text.size()) {
         const char *p = text.data() + at;
         const char *end = (const char *)memchr(p, '\n', text.size() - at);
@@ -699,6 +745,9 @@ static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, b
             }
         out->push_back(r);
     }
+    /* Written anew, once every line is known to be a result, and never changed in place. */
+    if (repair && (text.size() != size || is_link(path)))
+        return write_file(path, text.data(), text.size());
     return 0;
 }
 
@@ -987,7 +1036,7 @@ static int play(Run *run, Job *job) {
     config.seed = f->seed;
     config.robot_count = 2;
 
-    out = fopen(part, "wbe");
+    out = create_file(part);
     if (out == NULL) {
         snprintf(job->error, sizeof job->error, "cannot write %.400s: %s", part, strerror(errno));
         return VOID;
@@ -1139,7 +1188,7 @@ static int play_all(const Options *o, Tournament *t) {
     char path[PATH_MAX + 32];
     Run run;
     int voids = 0;
-    int rc;
+    int rc, fd;
 
     if (read_results(t, &done, true) != 0)
         return 2;
@@ -1169,7 +1218,9 @@ static int play_all(const Options *o, Tournament *t) {
         return 2;
 
     snprintf(path, sizeof path, "%s/results.jsonl", t->dir);
-    run.results = fopen(path, "abe");
+    /* read_results() replaced a link; one put there since is refused, not followed. */
+    fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0666);
+    run.results = fd < 0 ? NULL : fdopen(fd, "ab");
     if (run.results == NULL) {
         fprintf(stderr, "s2w: cannot write %s: %s\n", path, strerror(errno));
         return 2;
