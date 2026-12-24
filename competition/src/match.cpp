@@ -130,6 +130,7 @@ S2wMatch *s2w_match_open(const S2wMatchConfig *c, char *error, size_t error_size
         r->report = (S2wRound *)malloc(sizeof *r->report);
         if (r->report == NULL)
             abort();
+        r->stats.failed_round = -1;
         s2w_link_reader_init(&r->reader);
     }
     return m;
@@ -140,25 +141,28 @@ bool s2w_match_place(S2wMatch *m, int robot, S2wPose pose) {
            s2w_world_place(&m->world, robot, pose);
 }
 
-/* Starts robot i's emulator on its input and budget; s2w_emu_finish() comes in finish(). */
+/*
+ * Starts robot i's emulator on its input and budget; s2w_emu_finish() comes in
+ * finish(). Both return the emulator's code: S2W_EMU_OK, or what went wrong.
+ */
 static int start(S2wMatch *m, int i, const S2wRobotRound *log) {
     MatchRobot *r = &m->robot[i];
+    int rc = s2w_emu_start(r->emu, log->ticks, log->input, log->input_len);
 
-    if (s2w_emu_start(r->emu, log->ticks, log->input, log->input_len) != S2W_EMU_OK) {
+    if (rc != S2W_EMU_OK)
         fail(m, "robot %d: %s", i, s2w_emu_error(r->emu));
-        return S2W_MATCH_FAILED;
-    }
-    return S2W_MATCH_OK;
+    return rc;
 }
 
 /* Waits for robot i's run, charges its instructions and reads what it asked for. */
 static int finish(S2wMatch *m, int i, S2wRobotRound *log) {
     MatchRobot *r = &m->robot[i];
     S2wRequests *q = &log->requests;
+    int rc = s2w_emu_finish(r->emu, r->report);
 
-    if (s2w_emu_finish(r->emu, r->report) != S2W_EMU_OK) {
+    if (rc != S2W_EMU_OK) {
         fail(m, "robot %d: %s", i, s2w_emu_error(r->emu));
-        return S2W_MATCH_FAILED;
+        return rc;
     }
     log->ran = true;
     log->report = r->report;
@@ -181,24 +185,37 @@ static int finish(S2wMatch *m, int i, S2wRobotRound *log) {
     }
     if (q->sense)
         r->send_sensors = true;
-    return S2W_MATCH_OK;
+    return S2W_EMU_OK;
 }
 
 /*
  * Runs `count` robots (`which`), each for its log's ticks: all started before
- * any is waited for, or one after another if the config says so.
+ * any is waited for, or one after another if the config says so. A robot whose
+ * emulator fails is out; the match is void only if they all fail at once.
  */
 static int run_robots(S2wMatch *m, const int *which, int count, S2wMatchRound *log) {
-    int rc = S2W_MATCH_OK;
+    int rc[S2W_MAX_ROBOTS];
+    int failed = 0;
 
-    for (int k = 0; k < count && rc == S2W_MATCH_OK; k++) {
-        rc = start(m, which[k], &log->robot[which[k]]);
-        if (rc == S2W_MATCH_OK && m->config.sequential)
-            rc = finish(m, which[k], &log->robot[which[k]]);
+    for (int k = 0; k < count; k++) {
+        rc[k] = start(m, which[k], &log->robot[which[k]]);
+        if (rc[k] == S2W_EMU_OK && m->config.sequential)
+            rc[k] = finish(m, which[k], &log->robot[which[k]]);
     }
-    for (int k = 0; k < count && rc == S2W_MATCH_OK && !m->config.sequential; k++)
-        rc = finish(m, which[k], &log->robot[which[k]]);
-    return rc;
+    for (int k = 0; k < count && !m->config.sequential; k++)
+        if (rc[k] == S2W_EMU_OK)
+            rc[k] = finish(m, which[k], &log->robot[which[k]]);
+
+    for (int k = 0; k < count; k++) {
+        if (rc[k] == S2W_EMU_OK)
+            continue;
+        if (rc[k] == S2W_EMU_BAD_ARGUMENT)
+            return S2W_MATCH_FAILED; /* a mistake made here, not the robot's */
+        m->robot[which[k]].stats.failed_round = log->round;
+        s2w_world_switch_off(&m->world, which[k]);
+        failed++;
+    }
+    return failed == m->config.robot_count ? S2W_MATCH_FAILED : S2W_MATCH_OK;
 }
 
 static void reset_log(S2wRobotRound *log) {
@@ -230,7 +247,8 @@ int s2w_match_boot(S2wMatch *m, S2wMatchRound *log) {
         return rc;
     for (int i = 0; i < m->config.robot_count; i++) {
         /* Movements and abilities are ignored: the world has not started. */
-        m->robot[i].stats.boot_instructions = m->robot[i].report->instructions;
+        if (log->robot[i].ran)
+            m->robot[i].stats.boot_instructions = m->robot[i].report->instructions;
         log->robot[i].battery = m->world.robot[i].energy.battery;
     }
     m->booted = true;
@@ -342,8 +360,11 @@ int s2w_match_round(S2wMatch *m, S2wMatchRound *log) {
         int i = which[k];
         MatchRobot *r = &m->robot[i];
         const S2wRequests *q = &log->robot[i].requests;
-        uint64_t n = r->report->instructions;
+        uint64_t n;
 
+        if (!log->robot[i].ran)
+            continue; /* its emulator failed, and left no report */
+        n = r->report->instructions;
         r->stats.instructions += n;
         r->stats.rounds_run++;
         r->stats.busy_rounds += n == log->robot[i].ticks;
@@ -436,6 +457,10 @@ const char *s2w_outcome_reason_name(S2wOutcomeReason reason) {
 
 void s2w_match_robot_stats(const S2wMatch *m, int robot, S2wMatchRobotStats *stats) {
     *stats = m->robot[robot].stats;
+}
+
+const char *s2w_match_robot_error(const S2wMatch *m, int robot) {
+    return s2w_emu_error(m->robot[robot].emu);
 }
 
 const char *s2w_match_error(const S2wMatch *m) {

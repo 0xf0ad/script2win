@@ -20,6 +20,7 @@
 
 #include "s2w/emu/emulator.h"
 #include "s2w/emu/flash_image.h"
+#include "s2w/emu/stop.h"
 
 static const char usage[] =
     "usage: s2w-emu --elf APP.elf [options]\n"
@@ -177,15 +178,33 @@ static bool round_input(const Options *o, uint64_t round, char *input, size_t *l
 }
 
 /*
+ * Prints a line of guest output, with anything but printable ASCII and tabs as
+ * \xNN: some bytes command the terminal, to clear it or to fill the clipboard.
+ */
+static void print_line(const char *tag, uint32_t round, const char *line, size_t len) {
+    printf("[round %" PRIu32 "] %s: ", round, tag);
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)line[i];
+
+        if (c == '\t' || (c >= 0x20 && c <= 0x7e))
+            putchar(c);
+        else
+            printf("\\x%02x", c);
+    }
+    putchar('\n');
+}
+
+/*
  * Prints each complete line in `text`, tagged with the round it finished in.
  * A partial line waits in `b` for the next round; overlong lines are split.
  */
 static void print_lines(const char *tag, uint32_t round, LineBuffer *b, const char *text, size_t len) {
     for (size_t i = 0; i < len; i++) {
         char c = text[i];
-        if (c == '\n' || b->len == sizeof b->data - 1) {
-            b->data[b->len] = '\0';
-            printf("[round %" PRIu32 "] %s: %s\n", round, tag, b->data);
+        if (c == '\n' || b->len == sizeof b->data) {
+            if (c == '\n' && b->len > 0 && b->data[b->len - 1] == '\r')
+                b->len--; /* the console ends its lines with \r\n */
+            print_line(tag, round, b->data, b->len);
             b->len = 0;
             if (c == '\n')  continue;
         }
@@ -220,10 +239,12 @@ int main(int argc, char **argv) {
 
     /*
      * Build the flash image in a temporary file, made by mkstemp() under a name
-     * no one can guess: esptool writes it by name.
+     * no one can guess: esptool writes it by name. From here to the end, Ctrl-C
+     * must not leave it or the emulator's files behind.
      */
     if (tmp == NULL || tmp[0] == '\0')  tmp = "/tmp";
 
+    s2w_stop_catch();
     snprintf(flash, sizeof(flash), "%s/s2w-cli-XXXXXX", tmp);
     fd = mkstemp(flash);
     if (fd < 0) {
@@ -238,6 +259,7 @@ int main(int argc, char **argv) {
     if (s2w_build_flash_image(&image, flash, error, sizeof(error)) != 0) {
         fprintf(stderr, "s2w-emu: %s\n", error);
         unlink(flash);
+        s2w_stop_release();
         return 1;
     }
 
@@ -253,7 +275,8 @@ int main(int argc, char **argv) {
     emu = s2w_emu_open(&config, error, sizeof(error));
     unlink(flash); /* the emulator works on its own copy */
     if (emu == NULL) {
-        fprintf(stderr, "s2w-emu: %s\n", error);
+        fprintf(stderr, "s2w-emu: %s\n", s2w_stop_asked() ? "stopped" : error);
+        s2w_stop_release();
         return 1;
     }
 
@@ -264,23 +287,30 @@ int main(int argc, char **argv) {
         if (!round_input(&o, r, input, &input_len)) {
             fprintf(stderr, "s2w-emu: input for round %" PRIu64 " exceeds %d bytes\n", r,
                     S2W_EMU_MAX_INPUT);
-            s2w_emu_close(emu);
-            return 1;
+            rc = 1;
+            break;
         }
-        if (s2w_emu_run(emu, o.budget, input, input_len, &round) != S2W_EMU_OK) {
+        rc = s2w_emu_run(emu, o.budget, input, input_len, &round) == S2W_EMU_OK ? 0 : 1;
+        if (s2w_stop_asked()) {
+            fprintf(stderr, "s2w-emu: stopped\n");
+            rc = 1;
+            break;
+        }
+        if (rc != 0) {
             fprintf(stderr, "s2w-emu: %s\n", s2w_emu_error(emu));
-            s2w_emu_close(emu);
-            return 1;
+            break;
         }
         print_lines("uart1", round.number, &link, round.uart1, round.uart1_len);
         if (o.console) {
             print_lines("uart0", round.number, &console, round.console, round.console_len);
         }
     }
-    printf("ran %" PRIu64 " rounds of %" PRIu64 " ticks: %" PRIu64
-           " instructions executed, %" PRIu64 " ticks granted, %" PRIu32 " guest resets\n",
-           o.rounds, o.budget, round.total_instructions, o.rounds * o.budget,
-           round.guest_resets);
+    if (rc == 0)
+        printf("ran %" PRIu64 " rounds of %" PRIu64 " ticks: %" PRIu64
+               " instructions executed, %" PRIu64 " ticks granted, %" PRIu32 " guest resets\n",
+               o.rounds, o.budget, round.total_instructions, o.rounds * o.budget,
+               round.guest_resets);
     s2w_emu_close(emu);
-    return 0;
+    s2w_stop_release();
+    return rc;
 }

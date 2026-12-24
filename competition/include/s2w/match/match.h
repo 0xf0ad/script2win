@@ -25,6 +25,11 @@
  * A robot stops being run when it reaches the station or its battery is
  * empty. Without power it stays where it is (after finishing a move already
  * under way), and the requests of the round it ran out in are refused.
+ *
+ * So does a robot whose emulator dies or hangs, and the match goes on: its
+ * firmware may have brought that about, and must not be able to take the
+ * match from the others. Whether it was the host's doing instead shows when
+ * the match is played again (s2w_replay_verify()).
  */
 #ifndef S2W_MATCH_MATCH_H
 #define S2W_MATCH_MATCH_H
@@ -39,7 +44,10 @@
 enum {
     S2W_MATCH_OK = 0,
     S2W_MATCH_BAD_ARGUMENT = -1,
-    /* An emulator failed (see S2W_EMU_FAILED): the match is void. */
+    /*
+     * Every robot's emulator failed (see S2W_EMU_FAILED) in the same round,
+     * more likely the host's doing than theirs: the match is void.
+     */
     S2W_MATCH_FAILED = -2,
 };
 
@@ -57,7 +65,8 @@ typedef struct S2wMatchConfig {
 
 /* What happened to one robot in one round (or in the boot phase). */
 typedef struct S2wRobotRound {
-    bool ran;                  /* false once it has arrived or has no power */
+    bool ran;                  /* false once it has arrived or has no power, and in the round
+                                  its emulator failed */
     uint64_t ticks;            /* its budget this round: round_ticks less its ability's compute */
     char input[1024];          /* the lines sent at the start of the round */
     size_t input_len;
@@ -163,9 +172,13 @@ typedef struct S2wMatchRobotStats {
     uint32_t abilities;        /* ABILITY requests judged; the world counts the accepted ones */
     uint32_t senses;           /* SENSE requests answered */
     uint32_t bad_lines;
+    int64_t failed_round;      /* the round its emulator failed in, 0 for the boot; -1: none */
 } S2wMatchRobotStats;
 
 void s2w_match_robot_stats(const S2wMatch *match, int robot, S2wMatchRobotStats *stats);
+
+/* Why the robot's emulator failed, for one whose failed_round is not -1. */
+const char *s2w_match_robot_error(const S2wMatch *match, int robot);
 
 /* The message for the last failed call. */
 const char *s2w_match_error(const S2wMatch *match);

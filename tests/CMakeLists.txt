@@ -33,8 +33,9 @@ target_link_libraries(emulator_tests PRIVATE
 target_compile_definitions(emulator_tests PRIVATE
     S2W_PROBE_BUILD="${S2W_PROBE_BUILD}"
     S2W_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    S2W_INSN_PLUGIN="$<TARGET_FILE:insn_count>")
-add_dependencies(emulator_tests insn_count)
+    S2W_INSN_PLUGIN="$<TARGET_FILE:insn_count>"
+    S2W_EMU_TOOL="$<TARGET_FILE:s2w-emu>")
+add_dependencies(emulator_tests insn_count s2w-emu)
 s2w_add_tests(emulator_tests ${CMAKE_CURRENT_SOURCE_DIR}/emulator/emulator_test.cpp emulator 300)
 
 # Not part of CTest: measures how often runs diverge (see the source).

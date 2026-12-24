@@ -97,6 +97,7 @@ static void reset_robot(S2wWorld *w, int i, S2wPose pose) {
     r->energy.sensors = 0;
     r->energy.abilities = 0;
     r->energy.empty_round = -1;
+    r->off = false;
     /* The same streams for every robot: equal readings get equal noise. */
     s2w_rng_seed(&r->sensor_rng, w->config.maze.seed, S2W_STREAM_SENSORS);
     s2w_rng_seed(&r->disrupt_rng, w->config.maze.seed, S2W_STREAM_DISRUPT);
@@ -532,6 +533,8 @@ uint64_t s2w_world_digest(const S2wWorld *w) {
             hash = mix(hash, r->used[a]);
             hash = mix(hash, r->landed[a]);
         }
+        if (r->off) /* only then, so that every other world keeps the digest it had */
+            hash = mix(hash, 1);
     }
     hash = mix(hash, w->priority);
     return mix(hash, w->round);

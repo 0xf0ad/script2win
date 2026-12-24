@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "s2w/emu/flash_image.h"
+#include "s2w/emu/stop.h"
 #include "s2w/match/config.h"
 #include "s2w/match/json.h"
 #include "s2w/match/sha256.h"
@@ -338,6 +339,8 @@ void s2w_replay_end(const S2wMatch *m, std::vector<char> *out) {
         named_int(out, "reboots", s.guest_resets, true);
         named_int(out, "hellos", s.hellos, true);
         named_int(out, "protocol", s.protocol, true);
+        if (s.failed_round >= 0) /* its emulator failed: it was out from then on */
+            named_int(out, "failed_round", s.failed_round, true);
         s2w_json_raw(out, ",\"used\":[");
         for (int a = S2W_SPEAKER; a < S2W_ABILITY_COUNT; a++) {
             if (a > S2W_SPEAKER)
@@ -361,8 +364,9 @@ bool s2w_replay_write_line(void *file, const char *line, size_t len) {
     return fwrite(line, 1, len, (FILE *)file) == len;
 }
 
+/* Hands a line to the sink, unless Ctrl-C came: what an emulator did then is no result. */
 static bool emit(S2wLineSink sink, void *context, const std::vector<char> *line) {
-    return sink(context, line->data(), line->size());
+    return !s2w_stop_asked() && sink(context, line->data(), line->size());
 }
 
 int s2w_replay_record(const S2wMatchConfig *settings, const S2wHost *host,
@@ -549,6 +553,13 @@ static void describe(S2wJsonSpan was, S2wJsonSpan now, char *out, size_t size) {
                     continue;
                 if (va.len == vb.len && (va.len == 0 || memcmp(va.text, vb.text, va.len) == 0))
                     continue;
+                /* All was the same until now, so nothing else can keep a robot from running. */
+                if (k == REPORT_COLUMN && (va.len == 2 || vb.len == 2)) {
+                    snprintf(out, size, "robot %zu's emulator failed %s", i,
+                             va.len == 2 ? "when recorded, but not now"
+                                         : "now, but not when recorded");
+                    return;
+                }
                 snprintf(out, size, "robot %zu's %s: recorded %.*s, now %.*s", i, columns[k],
                          (int)va.len, va.text != NULL ? va.text : "", (int)vb.len,
                          vb.text != NULL ? vb.text : "");
@@ -693,7 +704,7 @@ int s2w_replay_verify(const char *path, const S2wHost *host, S2wVerifyResult *re
     rc = s2w_replay_record(&config, host, robots, (uint32_t)console_max, compare_line, &c,
                            NULL, error, error_size);
     if (rc == S2W_REPLAY_STOPPED)
-        return 0;
+        return result->same ? -1 : 0; /* by a signal, or at the first difference */
     if (rc != S2W_MATCH_OK)
         return -1;
     if (c.next + 1 < c.starts.size()) {

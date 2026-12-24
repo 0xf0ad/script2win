@@ -265,6 +265,13 @@ came. In a tournament a win scores 3 points and a draw 1.
   Bluetooth and most other peripherals are not. A register that is not
   emulated reads 0, so polling one for a "done" bit spins until your budget
   runs out.
+* **If you use mbedTLS, switch off its hardware support:** set
+  `CONFIG_MBEDTLS_HARDWARE_AES`, `CONFIG_MBEDTLS_HARDWARE_MPI` and
+  `CONFIG_MBEDTLS_HARDWARE_SHA` to `n`. Matches have no DMA, AES or RSA
+  hardware: a long hash would wait for ever, and AES would restart the chip.
+* **Do not bring down the emulator.** After a crash of your own code the chip
+  boots again, on your budget. If the emulator itself dies or hangs, your
+  robot is out: it stands still, and the match goes on without it.
 * **Instructions are counted, not cycles.** Every instruction takes the same
   time and energy: no cache misses or stalls. The emulated chip runs about 2
   million instructions a second, far below the real one: a rule of the game,

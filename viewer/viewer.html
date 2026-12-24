@@ -1080,6 +1080,11 @@ function buildModel(h, rounds, end) {
     var same = h.robots.filter(function (o) { return o.name === r.name; }).length;
     return same > 1 ? r.name + ' #' + i : r.name;
   });
+  /* The round each robot's emulator failed in, which took it out of the match, or -1. */
+  m.failed = h.robots.map(function (r, i) {
+    var s = end && Array.isArray(end.stats) ? end.stats[i] : null;
+    return s && Number.isInteger(s.failed_round) ? s.failed_round : -1;
+  });
   m.events = findEvents(m);
   return m;
 }
@@ -1188,6 +1193,8 @@ function findEvents(m) {
         out.push({r: r, i: i, kind: 'arrive', text: 'reached the station'});
       if (v('empty_round') === r)
         out.push({r: r, i: i, kind: 'empty', text: 'the battery ran out'});
+      if (m.failed[i] >= 0 && Math.max(1, m.failed[i]) === r)
+        out.push({r: r, i: i, kind: 'empty', text: 'the emulator failed: this robot is out'});
     }
   }
   return out;
@@ -1553,6 +1560,9 @@ function robotState(r, i) {
   var fin = v('finished');
 
   if (fin >= 0 && fin <= r) return 'Reached the station in round ' + num(fin) + '.';
+  if (M.failed[i] >= 0 && M.failed[i] <= r && v('motion') === IDLE)
+    return 'Out since round ' + num(M.failed[i]) + ', as its emulator failed, in cell (' +
+           v('x') + ', ' + v('y') + ').';
   if (r === 0)
     return 'Booted, facing ' + DIRS[v('dir')] + ' in cell (' + v('x') + ', ' + v('y') + ').';
   if (v('motion') === MOVING) {
@@ -1570,8 +1580,9 @@ function robotState(r, i) {
 /* Why a robot did not run in round r: it was off, or an ability took the whole round. */
 function notRun(r, i) {
   var v = function (name) { return col(M, r, i, name); };
-  var fin = v('finished'), empty = v('empty_round');
+  var fin = v('finished'), empty = v('empty_round'), failed = M.failed[i];
 
+  if (failed >= 0 && failed <= r) return 'did not run: its emulator failed in round ' + num(failed);
   if (r === 0 || (fin >= 0 && fin < r) || (empty >= 0 && empty <= r)) return 'did not run';
   return 'did not run: its last ability\'s instructions took the whole round';
 }

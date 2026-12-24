@@ -171,6 +171,7 @@ typedef struct S2wRobot {
     uint32_t bumps;          /* moves refused by a wall */
     uint32_t turns;          /* quarter turns made */
     S2wEnergy energy;
+    bool off;                /* switched off for good: s2w_world_switch_off() */
     S2wRng sensor_rng;
 
     /* Abilities. Rounds are numbered from 1; an effect "up to" round 0 is none. */
@@ -285,8 +286,15 @@ typedef enum {
  */
 void s2w_world_draw(S2wWorld *world, int robot, S2wEnergyUse use, int64_t amount);
 
-/* True unless the robot's battery is empty. */
+/* True unless the robot's battery is empty or it was switched off. */
 bool s2w_world_has_power(const S2wWorld *world, int robot);
+
+/*
+ * Takes the robot's power away for good, whatever its battery holds: for a
+ * robot that has lost its controller. A motion it started before still
+ * finishes, as with an empty battery.
+ */
+void s2w_world_switch_off(S2wWorld *world, int robot);
 
 /*
  * True while the robot can still reach the station: it has not arrived, and

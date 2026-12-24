@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "s2w/emu/flash_image.h"
+#include "s2w/emu/stop.h"
 #include "s2w/match/ability_stats.h"
 #include "s2w/match/config.h"
 #include "s2w/match/json.h"
@@ -62,8 +63,11 @@ static const char usage[] =
     "  --rom-dir PATH     its ROM files\n"
     "  --no-sandbox       run QEMU without bubblewrap (its seccomp filter stays on)\n";
 
-/* Mazes per pair when --allerretour is not given. */
+/* Mazes per pair when --allerretour is not given, and at most. */
 #define DEFAULT_ALLERRETOUR 5
+#define MAX_ALLERRETOUR 1000
+/* In one tournament: days of play, and as much as fits in memory. */
+#define MAX_MATCHES 1000000
 
 /* Bytes of each robot's console a replay keeps per round. */
 #define CONSOLE_MAX 2048
@@ -356,6 +360,9 @@ static void print_summary(S2wMatch *match, const S2wMatchConfig *config) {
         s2w_match_robot_stats(match, i, &s);
         if (r->finished_round >= 0)
             printf("robot %d: reached the station in round %" PRId64, i, r->finished_round);
+        else if (s.failed_round >= 0)
+            printf("robot %d: out since round %" PRId64 ", when its emulator failed", i,
+                   s.failed_round);
         else if (r->energy.empty_round >= 0)
             printf("robot %d: stranded without energy", i);
         else
@@ -376,7 +383,7 @@ static void print_summary(S2wMatch *match, const S2wMatchConfig *config) {
     print_picture(w);
 }
 
-/* What one round showed: abilities used, robots out of energy, and, after the boot, trouble. */
+/* What one round showed: abilities used, robots shutting down, and, after the boot, trouble. */
 static void print_round(S2wMatch *match, const S2wMatchRound *log, const S2wMatchConfig *config,
                         bool trace) {
     const S2wWorld *w = s2w_match_world(match);
@@ -385,6 +392,7 @@ static void print_round(S2wMatch *match, const S2wMatchRound *log, const S2wMatc
         const S2wRobotRound *r = &log->robot[i];
         S2wMatchRobotStats s;
 
+        s2w_match_robot_stats(match, i, &s);
         if (r->ran && trace && log->round > 0)
             print_trace(log->round, i, r);
         if (log->round > 0)
@@ -392,9 +400,11 @@ static void print_round(S2wMatch *match, const S2wMatchRound *log, const S2wMatc
         if (w->robot[i].energy.empty_round == (int64_t)log->round && log->round > 0)
             printf("[round %" PRIu32 "] robot %d is out of energy and shuts down\n", log->round,
                    i);
-        if (log->round > 0)
+        if (s.failed_round == (int64_t)log->round)
+            printf("[round %" PRIu32 "] robot %d is out, its emulator failed: %s\n", log->round, i,
+                   s2w_match_robot_error(match, i));
+        if (log->round > 0 || s.failed_round == 0)
             continue;
-        s2w_match_robot_stats(match, i, &s);
         if (!r->requests.hello)
             printf("robot %d: no HELLO after %" PRIu64 " boot ticks; it may still be "
                    "starting, or not use the SDK\n", i, config->boot_ticks);
@@ -474,6 +484,7 @@ static int play_match(const Options *o) {
         }
 
     /* One flash image per robot, removed once the emulators have their copies. */
+    s2w_stop_catch(); /* main() releases it */
     if (make_flash_images(o, flash) != 0)
         return 1;
     for (int i = 0; i < robots; i++)
@@ -485,7 +496,7 @@ static int play_match(const Options *o) {
     match = s2w_match_open(&config, error, sizeof error);
     for (int i = 0; i < robots; i++)   unlink(flash[i]);
     if (match == NULL) {
-        fprintf(stderr, "s2w: %s\n", error);
+        fprintf(stderr, "s2w: %s\n", s2w_stop_asked() ? "stopped" : error);
         return 1;
     }
 
@@ -519,16 +530,20 @@ static int play_match(const Options *o) {
         }
     }
 
-    /* Boot, then rounds; an emulator failure voids the match. */
+    /* Boot, then rounds; the match is void if every robot's emulator fails at once. */
     rc = s2w_match_boot(match, &log);
     for (;;) {
-        if (rc == S2W_MATCH_OK && recording) {
+        bool stop = s2w_stop_asked();
+
+        if (rc == S2W_MATCH_OK && recording && !stop) {
             s2w_replay_round(match, &log, CONSOLE_MAX, &line);
             if (!record(replay, o->record, &line, &all, keep))
                 rc = S2W_MATCH_BAD_ARGUMENT;
         }
-        if (rc != S2W_MATCH_OK) {
-            if (rc == S2W_MATCH_FAILED)
+        if (rc != S2W_MATCH_OK || stop) {
+            if (stop)
+                fprintf(stderr, "s2w: stopped\n");
+            else if (rc == S2W_MATCH_FAILED)
                 fprintf(stderr, "s2w: the match is void: %s\n", s2w_match_error(match));
             if (replay != NULL) {
                 fclose(replay);
@@ -584,6 +599,18 @@ typedef struct Tournament {
     std::vector<S2wFixture> schedule;
 } Tournament;
 
+/* Whether so many robots on so many mazes would play more than MAX_MATCHES. */
+static bool too_many_matches(size_t robots, size_t mazes) {
+    return (uint64_t)robots * (robots - 1) > MAX_MATCHES / mazes;
+}
+
+/* The match's replay, relative to DIR: the same name each time the match is played. */
+static void replay_name(const Tournament *t, const S2wFixture *f, char *out, size_t size) {
+    snprintf(out, size, "matches/%04d-%s-%s-s%" PRIu64 ".jsonl", f->number,
+             t->entrants[(size_t)f->robot[0]].name, t->entrants[(size_t)f->robot[1]].name,
+             f->seed);
+}
+
 /* What tournament.txt says: what a tournament resumed must match. */
 static void describe(const Tournament *t, std::vector<char> *out) {
     char line[256];
@@ -608,13 +635,14 @@ static void describe(const Tournament *t, std::vector<char> *out) {
 /*
  * Reads DIR/tournament.txt and settings.toml. Before seeds were drawn, the
  * file gave their number and the first of them, `seeds` and `first_seed`.
+ * The folder may be someone else's, so no number in it is taken on trust.
  */
 static int read_description(Tournament *t, char *error, size_t error_size) {
     std::vector<char> text;
     char path[PATH_MAX + 32];
     const char *p;
     uint64_t first_seed = 0;
-    int count = 0;
+    uint64_t count = 0;
 
     snprintf(path, sizeof path, "%s/tournament.txt", t->dir);
     if (s2w_read_file(path, &text, error, error_size) != 0)
@@ -627,13 +655,12 @@ static int read_description(Tournament *t, char *error, size_t error_size) {
         char name[S2W_NAME_MAX + 2];
         char sha[66];
         uint64_t v;
-        int n;
         S2wEntrant e;
 
         if (sscanf(p, "seed = %" SCNu64, &v) == 1) {
             t->seeds.push_back(v);
-        } else if (sscanf(p, "seeds = %d", &n) == 1) {
-            count = n;
+        } else if (sscanf(p, "seeds = %" SCNu64, &v) == 1) {
+            count = v;
         } else if (sscanf(p, "first_seed = %" SCNu64, &v) == 1) {
             first_seed = v;
         } else if (sscanf(p, "console_max = %" SCNu64, &v) == 1) {
@@ -655,10 +682,18 @@ static int read_description(Tournament *t, char *error, size_t error_size) {
             t->entrants.push_back(e);
         }
     }
-    for (int i = 0; i < count; i++)
-        t->seeds.push_back(first_seed + (uint64_t)i);
+    if (count > MAX_ALLERRETOUR) {
+        snprintf(error, error_size, "%.900s: more than %d seeds", path, MAX_ALLERRETOUR);
+        return -1;
+    }
+    for (uint64_t i = 0; i < count; i++)
+        t->seeds.push_back(first_seed + i);
     if (t->seeds.empty() || t->entrants.size() < 2) {
         snprintf(error, error_size, "%.900s is incomplete", path);
+        return -1;
+    }
+    if (too_many_matches(t->entrants.size(), t->seeds.size())) {
+        snprintf(error, error_size, "%.900s: more than %d matches", path, MAX_MATCHES);
         return -1;
     }
     snprintf(path, sizeof path, "%s/settings.toml", t->dir);
@@ -690,6 +725,7 @@ static bool old_rule(const char *line, size_t len) {
 static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, bool repair) {
     std::vector<char> text;
     char path[PATH_MAX + 32];
+    char replay[sizeof ((S2wMatchResult *)0)->replay];
     size_t at = 0, size;
     int line = 0;
     FILE *f;
@@ -736,6 +772,13 @@ static int read_results(const Tournament *t, std::vector<S2wMatchResult> *out, b
             strcmp(r.robot[1], t->entrants[(size_t)f->robot[1]].name) != 0) {
             fprintf(stderr, "s2w: %s:%d: match %d is not the one scheduled\n", path, line,
                     r.number);
+            return -1;
+        }
+        /* It becomes a link on the page and a file to read: only the name play() gives. */
+        replay_name(t, f, replay, sizeof replay);
+        if (strcmp(r.replay, replay) != 0) {
+            fprintf(stderr, "s2w: %s:%d: match %d's replay is not %s\n", path, line, r.number,
+                    replay);
             return -1;
         }
         for (size_t k = 0; k < out->size(); k++)
@@ -910,6 +953,11 @@ static int set_up(const Options *o, Tournament *t) {
         draw_seeds(from, count, &t->seeds);
         drawn = true;
     }
+    if (too_many_matches(entrants.size(), t->seeds.size())) {
+        fprintf(stderr, "s2w: %zu robots on %zu mazes make more than %d matches\n",
+                entrants.size(), t->seeds.size(), MAX_MATCHES);
+        return -1;
+    }
     t->console_max = CONSOLE_MAX;
     if (load_config(o->config, &t->config) != 0)
         return -1;
@@ -992,6 +1040,7 @@ typedef struct Job {
     const S2wFixture *fixture;
     int state;
     S2wMatchResult result;
+    int64_t failed[2]; /* the round each robot's emulator failed in, or -1 */
     char error[600];
 } Job;
 
@@ -1029,8 +1078,7 @@ static int play(Run *run, Job *job) {
 
     robots[0] = t->entrants[(size_t)f->robot[0]];
     robots[1] = t->entrants[(size_t)f->robot[1]];
-    snprintf(job->result.replay, sizeof job->result.replay, "matches/%04d-%s-%s-s%" PRIu64 ".jsonl",
-             f->number, robots[0].name, robots[1].name, f->seed);
+    replay_name(t, f, job->result.replay, sizeof job->result.replay);
     snprintf(path, sizeof path, "%s/%s", t->dir, job->result.replay);
     snprintf(part, sizeof part, "%s.part", path);
     config.seed = f->seed;
@@ -1096,6 +1144,7 @@ static int play(Run *run, Job *job) {
         job->result.finished[i] = rr.end[i].finished_round;
         job->result.path_left[i] = rr.outcome.path_left[i];
         job->result.energy_used[i] = e->cpu + e->motor + e->sensors + e->abilities;
+        job->failed[i] = rr.stats[i].failed_round;
     }
     job->result.rounds = rr.rounds;
     job->result.winner = rr.outcome.winner;
@@ -1113,13 +1162,18 @@ static void report(const Run *run, const Job *job) {
     printf("[%zu/%zu] match %d, %s against %s, seed %" PRIu64 ": ", run->done, run->jobs.size(),
            f->number, a, b, f->seed);
     if (job->state == VOID)
-        printf("void: %s\n", job->error);
+        printf("void: %s", job->error);
     else if (job->result.winner >= 0)
-        printf("%s won (%s), %u rounds\n", job->result.robot[job->result.winner],
+        printf("%s won (%s), %u rounds", job->result.robot[job->result.winner],
                s2w_outcome_reason_name(job->result.reason), job->result.rounds);
     else
-        printf("a draw (%s), %u rounds\n", s2w_outcome_reason_name(job->result.reason),
+        printf("a draw (%s), %u rounds", s2w_outcome_reason_name(job->result.reason),
                job->result.rounds);
+    for (int i = 0; i < 2 && job->state == PLAYED; i++)
+        if (job->failed[i] >= 0)
+            printf("; %s is out, its emulator failed in round %" PRId64 " both times",
+                   job->result.robot[i], job->failed[i]);
+    printf("\n");
     fflush(stdout);
 }
 
@@ -1150,7 +1204,7 @@ static void *worker(void *context) {
         int state;
 
         pthread_mutex_lock(&run->lock);
-        if (run->next >= run->jobs.size() || run->failed) {
+        if (run->next >= run->jobs.size() || run->failed || s2w_stop_asked()) {
             pthread_mutex_unlock(&run->lock);
             return NULL;
         }
@@ -1158,6 +1212,8 @@ static void *worker(void *context) {
         pthread_mutex_unlock(&run->lock);
 
         state = play(run, job);
+        if (state != PLAYED && s2w_stop_asked())
+            return NULL; /* cut short, not void: it is still to be played */
 
         pthread_mutex_lock(&run->lock);
         job->state = state;
@@ -1228,6 +1284,7 @@ static int play_all(const Options *o, Tournament *t) {
     pthread_mutex_init(&run.lock, NULL);
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, WORKER_STACK_SIZE);
+    s2w_stop_catch();
     for (int i = 0; i < o->jobs && (size_t)i < run.jobs.size(); i++) {
         pthread_t thread;
 
@@ -1245,6 +1302,9 @@ static int play_all(const Options *o, Tournament *t) {
     pthread_mutex_destroy(&run.lock);
     if (fclose(run.results) != 0)
         run.failed = true;
+    if (s2w_stop_asked())
+        fprintf(stderr, "s2w: stopped; run the same command again to go on\n");
+    s2w_stop_release(); /* if stopped, the program ends here */
     if (run.failed)
         return 2;
 
@@ -1454,7 +1514,7 @@ static int parse_args(int argc, char **argv, Options *o) {
             ok = parse_number(v, UINT64_MAX, &o->seed);
             o->seed_given = true;
         } else if (!strcmp(a, "--allerretour")) {
-            ok = parse_number(v, 1000, &n) && n > 0;
+            ok = parse_number(v, MAX_ALLERRETOUR, &n) && n > 0;
             o->allerretour = (int)n;
         } else {
             ok = parse_number(v, 256, &n) && n > 0;
@@ -1510,7 +1570,10 @@ int main(int argc, char **argv) {
         return rc;
     if (o.viewer != NULL)
         return write_viewer(o.viewer);
-    if (o.match)
-        return play_match(&o);
+    if (o.match) {
+        rc = play_match(&o);
+        s2w_stop_release();
+        return rc;
+    }
     return play_tournament(&o);
 }

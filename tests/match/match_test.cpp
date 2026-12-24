@@ -900,6 +900,82 @@ TEST(firmware_that_ignores_the_protocol_stays_put) {
     close_match(m);
 }
 
+/*
+ * With QEMU's -no-reboot the emulator ends when its chip restarts. SDK_CHECK
+ * restarts itself once, so it stands in for a firmware that breaks its
+ * emulator: always in the same round.
+ */
+static const char *const no_reboot[] = {"-no-reboot", NULL};
+
+/* The robot is out, wherever it was; the other one plays on, and can win. */
+TEST(a_robot_whose_emulator_fails_is_out_and_the_match_goes_on) {
+    static S2wMatchRound log;
+    S2wMatchConfig c = match_config2(SDK_CHECK, EXPLORER, 5, 9, 10);
+    int64_t failed[2];
+
+    c.emu.extra_qemu_args = no_reboot;
+    for (int turn = 0; turn < 2; turn++) {
+        S2wMatchRobotStats stats;
+        S2wOutcome outcome;
+        S2wMatch *m;
+        uint32_t rounds = 0, last_run = 0;
+        S2wPose last = {0, 0, 0};
+
+        c.sequential = turn == 1; /* at once, then in turn: the same match */
+        m = open_match(&c);
+        play(m, &log, true);
+        s2w_match_robot_stats(m, 0, &stats);
+        CHECK_EQ(stats.failed_round, -1);
+        while (!s2w_match_over(m)) {
+            play(m, &log, false);
+            s2w_match_robot_stats(m, 0, &stats);
+            if (log.robot[0].ran) {
+                rounds++;
+                last_run = log.round;
+            }
+            if (stats.failed_round == log.round)
+                last = s2w_match_world(m)->robot[0].pose;
+        }
+        CHECK(stats.failed_round > last_run); /* it never runs again */
+        CHECK_EQ(stats.rounds_run, rounds);
+        CHECK_MSG(strstr(s2w_match_robot_error(m, 0), "QEMU exited") != NULL, "%s",
+                  s2w_match_robot_error(m, 0));
+        CHECK(!s2w_world_has_power(s2w_match_world(m), 0));
+        CHECK(abs(s2w_match_world(m)->robot[0].pose.x - last.x) +
+                  abs(s2w_match_world(m)->robot[0].pose.y - last.y) <= 1);
+        failed[turn] = stats.failed_round;
+
+        s2w_match_robot_stats(m, 1, &stats);
+        CHECK_EQ(stats.failed_round, -1);
+        s2w_match_outcome(s2w_match_world(m), &outcome);
+        CHECK_EQ(outcome.winner, 1);
+        CHECK_EQ(outcome.reason, S2W_OUTCOME_ARRIVED_FIRST);
+        close_match(m);
+    }
+    CHECK_EQ(failed[0], failed[1]);
+}
+
+/* When nobody is left at once, the host is more likely to blame: the match is void. */
+TEST(a_match_is_void_when_every_emulator_fails_at_once) {
+    static S2wMatchRound log;
+
+    for (int count = 1; count <= 2; count++) {
+        S2wMatchConfig c = match_config2(SDK_CHECK, SDK_CHECK, 5, 9, 10);
+        S2wMatch *m;
+        int rc = S2W_MATCH_OK;
+
+        c.robot_count = count;
+        c.emu.extra_qemu_args = no_reboot;
+        m = open_match(&c);
+        play(m, &log, true);
+        while (rc == S2W_MATCH_OK && !s2w_match_over(m))
+            rc = s2w_match_round(m, &log);
+        CHECK_EQ(rc, S2W_MATCH_FAILED);
+        CHECK_MSG(strstr(s2w_match_error(m), "QEMU exited") != NULL, "%s", s2w_match_error(m));
+        close_match(m);
+    }
+}
+
 /* Every round's emulator report and the final world are identical across runs. */
 TEST(firmware_match_is_reproducible) {
     static S2wMatchRound log;
@@ -1622,6 +1698,8 @@ static const TestCase tests[] = {
     TEST_ENTRY(sdk_reports_exactly_what_the_host_sent_and_decided),
     TEST_ENTRY(robot_rejoins_the_match_after_a_reboot),
     TEST_ENTRY(firmware_that_ignores_the_protocol_stays_put),
+    TEST_ENTRY(a_robot_whose_emulator_fails_is_out_and_the_match_goes_on),
+    TEST_ENTRY(a_match_is_void_when_every_emulator_fails_at_once),
     TEST_ENTRY(firmware_match_is_reproducible),
     TEST_ENTRY(firmware_energy_adds_up),
     TEST_ENTRY(a_robot_that_burns_its_budget_runs_out_on_time),

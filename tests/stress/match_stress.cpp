@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "s2w/emu/flash_image.h"
+#include "s2w/emu/stop.h"
 #include "s2w/match/match.h"
 
 /* One match: a digest per robot per round, then the world's. */
@@ -43,7 +44,7 @@ static int next_run;
 static int diverged;
 static int failed;
 
-/* Plays the match once. False if an emulator failed. */
+/* Plays the match once. False if an emulator failed, as they all do on Ctrl-C. */
 static bool play_once(Fingerprint *out) {
     S2wMatchRound *log = (S2wMatchRound *)malloc(sizeof *log);
     char error[4096];
@@ -67,6 +68,16 @@ static bool play_once(Fingerprint *out) {
     }
     if (rc != S2W_MATCH_OK)
         printf("  the match failed: %s\n", s2w_match_error(m));
+    /* A match goes on without the robot, but here that says nothing about determinism. */
+    for (int i = 0; i < config.robot_count && rc == S2W_MATCH_OK; i++) {
+        S2wMatchRobotStats s;
+
+        s2w_match_robot_stats(m, i, &s);
+        if (s.failed_round >= 0) {
+            printf("  robot %d's emulator failed: %s\n", i, s2w_match_robot_error(m, i));
+            rc = S2W_MATCH_FAILED;
+        }
+    }
     out->push_back(s2w_world_digest(s2w_match_world(m)));
     s2w_match_close(m);
     free(log);
@@ -85,7 +96,7 @@ static void *worker(void *arg) {
         pthread_mutex_lock(&lock);
         run = next_run++;
         pthread_mutex_unlock(&lock);
-        if (run >= total_runs)
+        if (run >= total_runs || s2w_stop_asked())
             break;
         if (!play_once(&mine)) {
             pthread_mutex_lock(&lock);
@@ -153,6 +164,7 @@ int main(int argc, char **argv) {
         config.emu.bwrap = S2W_DEFAULT_BWRAP;
     else
         printf("note: running QEMU without the sandbox: %s\n", error);
+    s2w_stop_catch(); /* a stress run stopped by Ctrl-C must not fill /tmp */
     for (int i = 0; i < robots; i++) {
         S2wImageInputs in;
 
@@ -198,5 +210,6 @@ int main(int argc, char **argv) {
     }
     for (int i = 0; i < robots; i++)
         unlink(flash[i]);
+    s2w_stop_release();
     return status;
 }

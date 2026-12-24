@@ -13,7 +13,9 @@
  * report, what it asked for and what happened, what it read, and its state
  * at the end of the round. Everything in the file follows from the settings
  * and the firmware, so playing the match again writes the same file, byte for
- * byte. s2w_replay_verify() does exactly that.
+ * byte. s2w_replay_verify() does exactly that. It also tells a robot that ends
+ * its own emulator, which it does each time, from one whose emulator failed
+ * through the host's fault.
  */
 #ifndef S2W_MATCH_REPLAY_H
 #define S2W_MATCH_REPLAY_H
@@ -30,7 +32,7 @@
 #define S2W_REPLAY_VERSION 2
 #define S2W_NAME_MAX 32
 
-/* The sink asked to stop (s2w_replay_record()). */
+/* The sink asked to stop (s2w_replay_record()), or a signal did (s2w/emu/stop.h). */
 #define S2W_REPLAY_STOPPED (-3)
 
 /* One robot's firmware. */
@@ -92,8 +94,8 @@ typedef struct S2wReplayResult {
  * Builds the flash images, plays a whole match with settings->robot_count
  * robots and passes every line to `sink`. Returns S2W_MATCH_OK;
  * S2W_MATCH_BAD_ARGUMENT if it could not start (a firmware that is not a
- * usable image, bad settings); S2W_MATCH_FAILED if an emulator failed, which
- * voids the match; or S2W_REPLAY_STOPPED. `result` may be NULL.
+ * usable image, bad settings); S2W_MATCH_FAILED if the match is void, as every
+ * robot's emulator failed at once; or S2W_REPLAY_STOPPED. `result` may be NULL.
  */
 int s2w_replay_record(const S2wMatchConfig *settings, const S2wHost *host,
                       const S2wEntrant *robots, uint32_t console_max, S2wLineSink sink,
@@ -118,7 +120,7 @@ typedef struct S2wVerifyResult {
  *
  * Returns 0 when the match was played again, with `result` saying whether it
  * came out the same; -1, with `error` set, when it could not be (an
- * unreadable replay, missing or different firmware, an emulator failure).
+ * unreadable replay, missing or different firmware, a void match).
  */
 int s2w_replay_verify(const char *path, const S2wHost *host, S2wVerifyResult *result,
                       char *error, size_t error_size);

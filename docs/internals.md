@@ -64,8 +64,12 @@ Each layer works without the one above it:
 All robots of a round run at once, each QEMU in its own process. This cannot
 change the result: each robot's input is fixed before any of them runs,
 each emulator is deterministic given its input, and the world sees only the
-requests. An emulator that dies or hangs voids the match
-(`S2W_MATCH_FAILED`), which is never scored.
+requests.
+
+A robot whose emulator dies or hangs is out, as if its battery were empty,
+so that no firmware can take a lost match from its opponent. Only if every
+robot's emulator fails in the same round is the match void
+(`S2W_MATCH_FAILED`), and never scored.
 
 ## The emulator
 
@@ -123,6 +127,8 @@ Sending never blocks the guest; in a round, output beyond 4 KiB on UART1
 * Calls return `S2W_EMU_OK` or an error, and `s2w_emu_error()` says why:
   `S2W_EMU_BAD_ARGUMENT` (refused, nothing changed) or `S2W_EMU_FAILED`
   (QEMU missing, dead or hung, and stopped).
+* An emulator keeps its flash in a folder in `$TMPDIR` until it is closed,
+  so a tool that runs emulators catches Ctrl-C with `s2w/emu/stop.h`.
 * A participant supplies an application ELF. The host converts it with
   esptool and adds the platform's bootloader and partition table: ESP-IDF's
   single-app layout, an app of at most 1 MB, 4 MB of flash.
@@ -135,6 +141,16 @@ device model has a bug, QEMU itself runs behind its seccomp filter
 (`-sandbox`: no spawning, no privilege changes) and inside bubblewrap: its
 own network, process and user namespaces, and a filesystem of read-only
 system folders, the QEMU binary, the ROMs and a private work folder.
+
+Espressif's device models trust the firmware, so
+`0004-esp32c3-contain-the-firmware.patch` makes them check what it writes:
+sizes and addresses stay inside their buffers, timers neither divide by zero
+nor fire without a pause, and erasing flash that is already blank costs the
+host nothing. It also leaves out what a robot does not need (AES, RSA, HMAC,
+DS and DMA) and keeps eFuses from being burned. Firmware can still be slow
+to emulate, by remapping flash or rewriting its own code: by estimate, 1 to
+3 seconds a round at worst, far below the 60-second limit but enough to
+stretch a match to hours.
 
 ### Why QEMU is patched
 
@@ -179,14 +195,15 @@ the rest of this repository uses. `build.sh` applies them to
 **What the machine emulates.** The RV32IMC core, the interrupt matrix,
 UART0 and UART1, the system timer, timer groups and watchdogs, SPI flash
 with its cache, the random number generator, and enough of the eFuses,
-clocks and RTC to boot. SHA, AES, RSA, HMAC, DS, XTS-AES and DMA exist but
-finish in no time, and the tests never use them. TWAI is connected to
-nothing; GPIO and USB Serial/JTAG are stubs. I2C, I2S, general SPI, RMT,
-LEDC, the ADC, Wi-Fi and Bluetooth are absent. A register that is not
-emulated reads 0 and ignores writes.
+clocks and RTC to boot. SHA (without DMA) and XTS-AES finish in no time, and
+only the bootloader's use of SHA is tested. TWAI is connected to nothing;
+GPIO and USB Serial/JTAG are stubs. DMA, AES, RSA, HMAC, DS, I2C, I2S,
+general SPI, RMT, LEDC, the ADC, Wi-Fi and Bluetooth are absent. A register
+that is not emulated reads 0 and ignores writes.
 
 **Talking to a firmware by hand.** `s2w-emu` runs one firmware and sends it
-lines in chosen rounds; the probe's commands are listed at the top of
+lines in chosen rounds. It prints what the firmware says, with anything but
+plain ASCII text as `\xNN`. The probe's commands are listed at the top of
 `firmware/examples/m1_probe/main/probe_main.c`:
 
 ```bash
@@ -226,8 +243,8 @@ race is likelier on a loaded machine. They are slow and load every core:
 ./build/tests/match_stress 400 8
 ```
 
-**What is not established.** Other machines and CPUs; DMA, the crypto
-accelerators and TWAI, never exercised; and the wait before flash cache
+**What is not established.** Other machines and CPUs; SHA, XTS-AES and TWAI
+in a robot's firmware, never exercised; and the wait before flash cache
 refills is a precaution, as no failure was provoked without it. Firmware
 that does more each round, or reboots, has been repeated only in the
 ordinary tests.
@@ -362,7 +379,8 @@ and `s2w --match` warns about a robot whose `HELLO` gives another.
    `\u0080` to `ÿ`.
 3. **The end line**, `{"end": true, ...}`: the rounds played, the winner (a
    slot, or −1 for a draw) and the reason, each robot's arrival round and
-   distance left, the final world digest, and each robot's counters.
+   distance left, the final world digest, and each robot's counters, with
+   `failed_round` for one whose emulator failed.
 
 Digests are 16 hex digits, as strings, since JavaScript cannot hold 64-bit
 integers exactly. Version 1 replays, from before a match nobody finished

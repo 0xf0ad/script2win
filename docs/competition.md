@@ -64,7 +64,7 @@ to watch.
 **The schedule.** Every pair meets on every maze twice, there and back
 (*aller-retour*): once from each start, so neither gets the better one. With
 *n* robots and `--allerretour N`, that is *n*(*n* − 1) × *N* matches: 60 for
-4 robots on 5 mazes.
+4 robots on 5 mazes, and at most 1,000,000.
 
 **The mazes** are drawn when the tournament starts, from `--seed`, or from
 the time without it. The same `--seed` and `--allerretour` give the same
@@ -77,17 +77,24 @@ mean energy used, then the name.
 
 **Checking.** Every match is played a second time from its replay before it
 counts, so a tournament takes twice as long as its matches. A match that
-comes out differently, or whose emulator failed, is *void*: it is listed on
-the leaderboard, its replay is kept as `...-diverged.jsonl` if it has one,
-and `s2w` exits with status 1.
+comes out differently is *void*: it is listed on the leaderboard, its replay
+is kept as `...-diverged.jsonl`, and `s2w` exits with status 1.
 
-**Stopping and resuming.** Run the same command again, after a Ctrl-C, a
-crash or a void match. `s2w` checks that the folder holds the same
-tournament (robots, firmware, mazes and settings), then plays only what is
-missing; the result is the same, file for file, as a tournament played in
-one go. `--out DIR` alone, without the robots file, does the same with the
-folder's own robots and settings, and with nothing left to play, ranks the
-robots again. Give `--out` several times to finish several tournaments.
+**When an emulator fails.** A robot whose emulator dies or hangs is out: it
+stands still, and the match goes on. If it fails in the same round both
+times, its firmware is to blame and the match counts; if not, the match is
+void. A match is also void if every robot's emulator fails at once, since
+that is more likely the computer's fault.
+
+**Stopping and resuming.** Ctrl-C stops `s2w` after the round under way and
+leaves no temporary files; a second one ends it at once. Run the same
+command again after that, a crash or a void match. `s2w` checks that the
+folder holds the same tournament (robots, firmware, mazes and settings),
+then plays only what is missing; the result is the same, file for file, as a
+tournament played in one go. `--out DIR` alone, without the robots file,
+does the same with the folder's own robots and settings, and with nothing
+left to play, ranks the robots again. Give `--out` several times to finish
+several tournaments.
 
 **What it writes:**
 
@@ -343,8 +350,9 @@ and the file then changes nothing.
 * **Run untrusted firmware on a machine you can afford to lose.** QEMU is
   not a hardened security boundary. The sandbox (bubblewrap, plus QEMU's own
   seccomp filter) limits what a compromised QEMU could reach, but it can
-  read system folders, nothing limits its processor, memory or disk use,
-  and esptool reads each firmware outside it.
+  read system folders, nothing limits its processor, memory or disk use, and
+  esptool reads each firmware outside it. A hostile firmware could also
+  stretch a match of seconds to hours.
 * **Repeatability was tested on one machine**, with one build of QEMU. Every
   tournament match is played twice, which catches a match that does not
   repeat, but cannot repair it.
@@ -355,8 +363,8 @@ and the file then changes nothing.
   single match's replay cannot be checked on its own; a tournament checks
   each of its matches.
 * **The rules are a game, not physics.** Instructions are counted, not
-  cycles. DMA and the crypto accelerators finish in no time, so work moved
-  onto them is nearly free. Sound and radio pass through walls.
+  cycles. The SHA accelerator finishes in no time, so hashing with it is
+  nearly free. Sound and radio pass through walls.
 * **The defaults are not tuned.** The prices and the abilities were set by
   hand and tried in a few dozen matches of the example robots, not balanced
   over real competitions.

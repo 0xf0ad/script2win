@@ -51,7 +51,11 @@ void s2w_world_spend_cpu(S2wWorld *w, int robot, uint64_t instructions) {
 }
 
 bool s2w_world_has_power(const S2wWorld *w, int robot) {
-    return w->robot[robot].energy.battery != 0;
+    return !w->robot[robot].off && w->robot[robot].energy.battery != 0;
+}
+
+void s2w_world_switch_off(S2wWorld *w, int robot) {
+    w->robot[robot].off = true;
 }
 
 bool s2w_world_racing(const S2wWorld *w, int robot) {

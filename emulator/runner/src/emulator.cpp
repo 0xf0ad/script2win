@@ -244,11 +244,21 @@ static void shutdown_qemu(S2wEmu *emu) {
     emu->pid = -1;
 }
 
-/* Records `what` plus the process's last diagnostics, then stops QEMU. */
+/*
+ * Records `what` plus the process's last diagnostics, then stops QEMU. QEMU
+ * runs someone else's firmware, so no control character in what it said gets
+ * to the terminal.
+ */
 static int fail(S2wEmu *emu, const char *what) {
     bool sandbox_failed;
 
     drain_stderr(emu);
+    for (size_t i = 0; i < emu->stderr_len; i++) {
+        unsigned char c = (unsigned char)emu->stderr_tail[i];
+
+        if ((c < 0x20 && c != '\n' && c != '\t') || c > 0x7e)
+            emu->stderr_tail[i] = '?';
+    }
     sandbox_failed = emu->sandboxed && strstr(emu->stderr_tail, "bwrap:") != NULL;
     snprintf(emu->error, sizeof emu->error, "%s%s%s%s", what,
              emu->stderr_len > 0 ? "\nstderr: " : "", emu->stderr_tail,
@@ -298,7 +308,8 @@ static int read_exact(S2wEmu *emu, void *dst, size_t len, int64_t deadline) {
                 /* Let the process finish writing its diagnostics. */
                 struct pollfd e = {emu->errors, POLLIN, 0};
 
-                poll(&e, 1, 500);
+                if (emu->errors >= 0)
+                    poll(&e, 1, 500);
                 return fail(emu, "QEMU exited unexpectedly");
             }
         }

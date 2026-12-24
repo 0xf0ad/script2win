@@ -49,8 +49,10 @@ function(s2w_find_esptool_python out)
         list(APPEND candidates "${S2W_SYSTEM_PYTHON}")
     endif()
 
+    # In the build folder: -m would run an esptool.py lying in the current one.
     foreach(python IN LISTS candidates)
         execute_process(COMMAND "${python}" -m esptool version
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
             OUTPUT_VARIABLE version RESULT_VARIABLE rc ERROR_QUIET)
         if(rc EQUAL 0 AND version MATCHES "v([0-9]+)\\.")
             if(CMAKE_MATCH_1 GREATER_EQUAL 5)

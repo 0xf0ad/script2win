@@ -1,7 +1,8 @@
 add_library(s2w_emulator
     runner/src/emulator.cpp
     runner/src/flash_image.cpp
-    runner/src/process.cpp)
+    runner/src/process.cpp
+    runner/src/stop.cpp)
 target_include_directories(s2w_emulator
     PUBLIC runner/include
     # The wire format is defined once, in the QEMU overlay.

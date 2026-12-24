@@ -836,6 +836,8 @@ static const char *const explorer_elf =
     S2W_SOURCE_DIR "/firmware/examples/explorer/build/explorer.elf";
 static const char *const saboteur_elf =
     S2W_SOURCE_DIR "/firmware/examples/saboteur/build/saboteur.elf";
+static const char *const sdk_check_elf =
+    S2W_SOURCE_DIR "/firmware/tests/sdk_check/build/sdk_check.elf";
 
 static S2wHost host(void) {
     S2wHost h;
@@ -858,7 +860,8 @@ static S2wHost host(void) {
 
 /* Records `count` robots (two unless set) on a small maze into `path`. */
 static void record(const S2wHost *h, const char *path, const S2wEntrant *robots,
-                   uint32_t console_max, S2wReplayResult *result, int count = 2) {
+                   uint32_t console_max, S2wReplayResult *result, int count = 2,
+                   const char *const *qemu_args = NULL) {
     S2wMatchConfig c;
     char error[4096];
     FILE *f = fopen(path, "wb");
@@ -871,6 +874,7 @@ static void record(const S2wHost *h, const char *path, const S2wEntrant *robots,
     c.world.maze.height = 9;
     c.max_rounds = 400;
     c.robot_count = count;
+    c.emu.extra_qemu_args = qemu_args;
     rc = s2w_replay_record(&c, h, robots, console_max, s2w_replay_write_line, f, result, error,
                            sizeof error);
     CHECK(fclose(f) == 0);
@@ -1065,6 +1069,46 @@ TEST(verify_names_the_first_difference_and_refuses_other_firmware) {
     CHECK_MSG(strstr(error, "not a script2win replay") != NULL, "%s", error);
 }
 
+/*
+ * A replay says when a robot's emulator failed, and playing the match again
+ * shows whether it does so each time. Here it does not: only the recording
+ * runs QEMU with -no-reboot, where the emulator ends as soon as the chip
+ * restarts, which sdk_check does once.
+ */
+TEST(an_emulator_that_fails_in_one_play_only_is_a_difference) {
+    static const char *const no_reboot[] = {"-no-reboot", NULL};
+    S2wHost h = host();
+    S2wEntrant robots[2];
+    S2wReplayResult r;
+    S2wVerifyResult v;
+    char path[PATH_MAX];
+    char error[4096];
+    std::vector<std::vector<char> > lines;
+    S2wJsonSpan stats;
+    int64_t n;
+
+    if (access(sdk_check_elf, R_OK) != 0)
+        SKIP("%s is not built; run scripts/build-firmware.sh", sdk_check_elf);
+    two_entrants(robots);
+    CHECK_MSG(s2w_entrant_init(&robots[0], NULL, sdk_check_elf, NULL, error, sizeof error) == 0,
+              "%s", error);
+    scratch_path(path, sizeof path, "failed.jsonl");
+    record(&h, path, robots, 0, &r, 2, no_reboot);
+    CHECK(r.stats[0].failed_round > 0);
+    CHECK_EQ(r.stats[1].failed_round, -1);
+    lines = lines_of(path);
+    stats = s2w_json_member(s2w_json_span(lines.back().data(), lines.back().size()), "stats");
+    CHECK(s2w_json_get_int(s2w_json_member(s2w_json_element(stats, 0), "failed_round"), &n));
+    CHECK_EQ(n, r.stats[0].failed_round);
+    CHECK(s2w_json_member(s2w_json_element(stats, 1), "failed_round").text == NULL);
+
+    CHECK_MSG(s2w_replay_verify(path, &h, &v, error, sizeof error) == 0, "%s", error);
+    CHECK(!v.same);
+    CHECK_EQ(v.round, r.stats[0].failed_round);
+    CHECK_MSG(strcmp(v.detail, "robot 0's emulator failed when recorded, but not now") == 0, "%s",
+              v.detail);
+}
+
 TEST(a_replay_finds_firmware_named_relative_to_itself) {
     S2wHost h = host();
     S2wEntrant robots[2];
@@ -1119,6 +1163,7 @@ static const TestCase tests[] = {
     TEST_ENTRY(a_recorded_match_plays_again_the_same),
     TEST_ENTRY(a_match_of_four_robots_records_and_plays_again_the_same),
     TEST_ENTRY(verify_names_the_first_difference_and_refuses_other_firmware),
+    TEST_ENTRY(an_emulator_that_fails_in_one_play_only_is_a_difference),
     TEST_ENTRY(a_replay_finds_firmware_named_relative_to_itself),
 };
 

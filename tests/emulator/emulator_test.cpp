@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <ftw.h>
+#include <glob.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <pthread.h>
@@ -1003,6 +1004,138 @@ TEST(non_riscv_input_is_rejected)
     CHECK_MSG(strstr(error, "not a 32-bit RISC-V ELF") != NULL, "%s", error);
 }
 
+/* Python looks there first for `-m esptool`; see flash_image.cpp. */
+TEST(an_esptool_in_the_current_folder_is_never_run)
+{
+    S2wImageInputs in = probe_inputs(S2W_PROBE_BUILD "/m1_probe.elf");
+    char dir[PATH_MAX];
+    char planted[PATH_MAX];
+    char output[PATH_MAX];
+    char error[8192];
+    FILE *f;
+
+    scratch_path(dir, sizeof dir, "entries");
+    scratch_path(planted, sizeof planted, "entries/esptool.py");
+    scratch_path(output, sizeof output, "entry.bin");
+    CHECK(mkdir(dir, 0700) == 0);
+    f = fopen(planted, "w");
+    CHECK(f != NULL);
+    fputs("raise SystemExit('the planted esptool.py ran')\n", f);
+    fclose(f);
+    CHECK(chdir(dir) == 0);
+    CHECK_MSG(s2w_build_flash_image(&in, output, error, sizeof error) == 0, "%s", error);
+}
+
+/* ---- the s2w-emu tool -------------------------------------------------- */
+
+/*
+ * Starts s2w-emu on the probe firmware for `rounds` rounds, with `input` sent before
+ * round 30, `tmp` as its $TMPDIR and its output in `log`. Like a shell, it puts the tool in
+ * a process group of its own.
+ */
+static pid_t tool_start(const char *tmp, const char *log, const char *rounds, const char *input)
+{
+    const char *argv[] = {S2W_EMU_TOOL, "--elf", S2W_PROBE_BUILD "/m1_probe.elf", "--console",
+                          "--rounds", rounds, "--send", input,
+                          sandbox == NULL ? "--no-sandbox" : NULL, NULL};
+    pid_t pid = fork();
+
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        setpgid(0, 0);
+        signal(SIGINT, SIG_DFL); /* it is ignored where the tests run in the background */
+        setenv("TMPDIR", tmp, 1);
+        if (freopen(log, "w", stdout) != NULL && dup2(STDOUT_FILENO, STDERR_FILENO) >= 0) {
+            execv(argv[0], (char *const *)argv);
+        }
+        _exit(127);
+    }
+    setpgid(pid, pid); /* whichever of the two comes first */
+    return pid;
+}
+
+/* All that the tool wrote. */
+static Text tool_output(const char *log)
+{
+    FILE *f = fopen(log, "rb");
+    char buf[4096];
+    Text text;
+    size_t n;
+
+    CHECK(f != NULL);
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) {
+        text_append(&text, buf, n);
+    }
+    fclose(f);
+    return text;
+}
+
+TEST(ctrl_c_leaves_no_files_behind)
+{
+    char tmp[PATH_MAX];
+    char log[PATH_MAX];
+    char work[PATH_MAX + 16];
+    bool running = false;
+    int status = 0;
+    glob_t found;
+    pid_t pid;
+    Text out;
+
+    scratch_path(tmp, sizeof tmp, "tmp");
+    scratch_path(log, sizeof log, "log");
+    CHECK(mkdir(tmp, 0700) == 0);
+    pid = tool_start(tmp, log, "1000000000", "30:PING hi");
+
+    /* Once the emulator's folder is there, give it time to run some rounds. */
+    snprintf(work, sizeof work, "%s/s2w-emu-*", tmp);
+    for (int i = 0; i < 6000 && !running && waitpid(pid, &status, WNOHANG) == 0; i++) {
+        usleep(10000);
+        running = glob(work, 0, NULL, &found) == 0;
+        if (running) {
+            globfree(&found);
+        }
+    }
+    usleep(500000);
+    kill(-pid, running ? SIGINT : SIGKILL); /* a terminal sends it to the whole group */
+    waitpid(pid, &status, 0);
+    out = tool_output(log);
+    CHECK_MSG(running, "no emulator was started:\n%.*s", (int)out.size(), out.data());
+    CHECK_MSG(WIFSIGNALED(status) && WTERMSIG(status) == SIGINT, "status %#x", status);
+    CHECK_MSG(contains(&out, "s2w-emu: stopped\n"), "%.*s", (int)out.size(), out.data());
+    CHECK_MSG(rmdir(tmp) == 0, "files are left in %s", tmp);
+}
+
+/*
+ * The probe sends back what follows PING: here the sequence that fills a terminal's
+ * clipboard, then a tab, an 8-bit control character and a carriage return.
+ */
+TEST(what_the_firmware_prints_cannot_command_the_terminal)
+{
+    char tmp[PATH_MAX];
+    char log[PATH_MAX];
+    int status = 0;
+    pid_t pid;
+    Text out;
+
+    scratch_path(tmp, sizeof tmp, "tmp");
+    scratch_path(log, sizeof log, "log");
+    CHECK(mkdir(tmp, 0700) == 0);
+    pid = tool_start(tmp, log, "40", "30:PING \x1b]52;c;aGk=\x07\tok\x9b\r.");
+    waitpid(pid, &status, 0);
+    out = tool_output(log);
+    CHECK_MSG(status == 0, "status %#x:\n%.*s", status, (int)out.size(), out.data());
+    CHECK_MSG(contains(&out, "uart1: PONG \\x1b]52;c;aGk=\\x07\tok\\x9b\\x0d.\n"), "%.*s",
+              (int)out.size(), out.data());
+    /* The console ends its lines with \r\n; they still print as they always did. */
+    CHECK_MSG(contains(&out, "uart0: probe: console alive\n"), "%.*s", (int)out.size(),
+              out.data());
+    for (size_t i = 0; i < out.size(); i++) {
+        unsigned char c = (unsigned char)out[i];
+
+        CHECK_MSG(c == '\n' || c == '\t' || (c >= 0x20 && c <= 0x7e), "byte %zu is %#x", i, c);
+    }
+}
+
 /* Every test, in run order. CMake registers each TEST() name with CTest. */
 static const TestCase tests[] = {
     TEST_ENTRY(boot_and_uart_roundtrip),
@@ -1026,6 +1159,9 @@ static const TestCase tests[] = {
     TEST_ENTRY(dead_emulator_is_reported_not_hidden),
     TEST_ENTRY(host_watchdog_abandons_a_stuck_run),
     TEST_ENTRY(non_riscv_input_is_rejected),
+    TEST_ENTRY(an_esptool_in_the_current_folder_is_never_run),
+    TEST_ENTRY(ctrl_c_leaves_no_files_behind),
+    TEST_ENTRY(what_the_firmware_prints_cannot_command_the_terminal),
 };
 
 int main(int argc, char **argv)

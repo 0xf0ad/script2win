@@ -1010,6 +1010,38 @@ TEST(without_a_battery_use_is_counted_but_never_runs_out)
     CHECK_EQ(e->empty_round, -1);
 }
 
+/* What a match does to a robot whose emulator failed: like an empty battery, at any charge. */
+TEST(a_robot_switched_off_finishes_its_motion_and_stands_still)
+{
+    S2wWorld w, before;
+    S2wResult res[2];
+
+    energy_world(&w, 2, 0, 100, 0, 0, 0);
+    w.config.move_rounds = 2;
+    put(&w, 1, 3, 0, S2W_WEST);
+    act2(&w, S2W_FORWARD, S2W_FORWARD, res);
+    CHECK_EQ(res[0], S2W_RESULT_OK);
+    before = w;
+    s2w_world_switch_off(&w, 0);
+    CHECK(s2w_world_digest(&w) != s2w_world_digest(&before));
+    CHECK(!s2w_world_has_power(&w, 0) && s2w_world_has_power(&w, 1));
+    CHECK(s2w_world_racing(&w, 0)); /* still moving: it might yet arrive */
+
+    act2(&w, S2W_FORWARD, S2W_STOP, res);
+    CHECK_EQ(res[0], S2W_RESULT_NO_ENERGY);
+    CHECK_EQ(w.robot[0].pose.x, 1);
+    CHECK(!s2w_world_racing(&w, 0));
+    CHECK_EQ(sense(&w, 0).front_mm, S2W_NO_READING);
+    act2(&w, S2W_TURN_LEFT, S2W_FORWARD, res);
+    CHECK_EQ(res[0], S2W_RESULT_NO_ENERGY);
+    CHECK_EQ(res[1], S2W_RESULT_BLOCKED); /* it still stands in the way */
+    CHECK_EQ(w.robot[0].energy.motor, 100);
+    CHECK_EQ(w.robot[0].energy.empty_round, -1);
+    CHECK(!s2w_world_over(&w)); /* robot 1 can still arrive */
+    s2w_world_switch_off(&w, 1);
+    CHECK(s2w_world_over(&w));
+}
+
 /* A native explorer with a small battery runs out, and the run ends there. */
 TEST(a_run_ends_when_every_robot_is_out_of_energy)
 {
@@ -1712,6 +1744,7 @@ static const TestCase tests[] = {
     TEST_ENTRY(an_empty_battery_stops_the_robot_after_its_last_motion),
     TEST_ENTRY(a_robot_without_power_still_blocks_the_way),
     TEST_ENTRY(without_a_battery_use_is_counted_but_never_runs_out),
+    TEST_ENTRY(a_robot_switched_off_finishes_its_motion_and_stands_still),
     TEST_ENTRY(a_run_ends_when_every_robot_is_out_of_energy),
     TEST_ENTRY(abilities_are_checked_before_they_are_used),
     TEST_ENTRY(the_speaker_scrambles_distance_readings_within_reach),

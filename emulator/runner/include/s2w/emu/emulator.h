@@ -33,9 +33,9 @@ enum {
     /* The call was rejected; the emulator is unchanged. */
     S2W_EMU_BAD_ARGUMENT = -1,
     /*
-     * The emulator infrastructure failed (QEMU missing, died or hung) and has
-     * been stopped. A match hit by this is void: as far as the runner can
-     * tell, it is not a result of the firmware's behaviour.
+     * The emulator failed (QEMU missing, died or hung) and has been stopped.
+     * The runner cannot tell whether the host or the firmware caused it; see
+     * s2w/match/match.h for what a match makes of it.
      */
     S2W_EMU_FAILED = -2
 };

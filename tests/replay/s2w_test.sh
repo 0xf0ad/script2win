@@ -1,14 +1,17 @@
 #!/bin/sh
 # s2w from end to end (docs/competition.md): a tournament
 # played twice, with different numbers of matches at once, gives the same
-# files; one stopped part way through and resumed gives them too; links in the
-# folder are replaced, not written through; and the standings come out the
-# same when ranked again from results.jsonl.
+# files; one stopped part way through and resumed gives them too, and one
+# stopped by a signal leaves no temporary files; links in the folder are
+# replaced, not written through; the standings come out the same when ranked
+# again from results.jsonl; and a folder made to lead elsewhere or to fill the
+# memory is refused.
 # --balence reads the replays, and those of several folders together, such
 # as the same maze with an ability switched off. The same --seed draws the
 # same mazes, another --seed other ones, and an old folder, with consecutive
-# seeds, still resumes. A single match writes its replay and page, and
-# --viewer the viewer alone. Exits 77 (skipped) without QEMU or the example firmware.
+# seeds, still resumes. A robot that ends its own emulator does not void its
+# matches. A single match writes its replay and page, and --viewer the viewer
+# alone. Exits 77 (skipped) without QEMU or the example firmware.
 #
 #   s2w_test.sh S2W SOURCE-DIR QEMU BWRAP
 set -eu
@@ -66,7 +69,12 @@ play() {
     }
 }
 
-play a --jobs 1
+# Tournaments that do not need each other run at the same time, to save a minute.
+play a --jobs 1 &
+pid=$!
+play b --jobs 4
+wait "$pid"
+diff -r "$dir/a" "$dir/b" || fail "the same tournament came out different"
 [ "$(wc -l < "$dir/a/results.jsonl")" -eq 12 ] || fail "a has not 12 results"
 [ "$(ls "$dir/a/matches" | grep -c '\.jsonl$')" -eq 12 ] || fail "a has not 12 replays"
 [ "$(ls "$dir/a/matches" | grep -c '\.html$')" -eq 12 ] || fail "a has not 12 match pages"
@@ -85,17 +93,51 @@ head -n 1 "$dir"/a/matches/0007-*.jsonl | grep -q "\"seed\":$second," ||
 grep -q "\"match\":7,\"seed\":$second," "$dir/a/results.jsonl" ||
     fail "results.jsonl has match 7 off seed $second"
 
-play b --jobs 4
-diff -r "$dir/a" "$dir/b" || fail "the same tournament came out different"
-
 # Stopped after five matches, with the sixth line half written.
 cp -r "$dir/a" "$dir/c"
 head -n 5 "$dir/a/results.jsonl" > "$dir/c/results.jsonl"
 sed -n 6p "$dir/a/results.jsonl" | cut -c 1-40 | tr -d '\n' >> "$dir/c/results.jsonl"
 rm "$dir/c/standings.txt" "$dir/c/index.html" "$dir/c"/matches/0009-*
-play c --jobs 2
+play c --jobs 2 &
+resumed=$!
+
+# Stopped by a signal while an emulator is at work and $1 matches are recorded in k: s2w ends by
+# that signal, but first removes the emulators' files. The other arguments are for s2w.
+stop() {
+    matches=$1
+    shift
+    mkdir "$dir/tmp"
+    TMPDIR=$dir/tmp "$tool" "$@" $sandbox > "$dir/stop.log" 2>&1 &
+    pid=$!
+    until [ "$(wc -l < "$dir/k/results.jsonl")" -ge "$matches" ] &&
+        ls "$dir/tmp" | grep -q '^s2w-emu-'; do
+        kill -0 "$pid" 2> /dev/null || {
+            cat "$dir/stop.log"
+            fail "s2w ended before it was stopped: $*"
+        }
+        sleep 0.1
+    done
+    kill "$pid"
+    status=0
+    wait "$pid" || status=$?
+    [ "$status" -eq 143 ] || {
+        cat "$dir/stop.log"
+        fail "s2w did not end by the signal but with $status: $*"
+    }
+    grep -q '^s2w: stopped' "$dir/stop.log" || fail "s2w did not say that it stopped: $*"
+    rmdir "$dir/tmp" || fail "s2w left files behind: $(ls "$dir/tmp")"
+}
+cp -r "$dir/a" "$dir/k"
+rm "$dir/k/standings.txt" "$dir/k/index.html" "$dir"/k/matches/0009-* "$dir"/k/matches/001*
+head -n 8 "$dir/a/results.jsonl" > "$dir/k/results.jsonl"
+stop 9 --out "$dir/k" --jobs 2
+[ -z "$(find "$dir/k" -name '*.part')" ] || fail "k has a replay cut short"
+play k --jobs 2
+diff -r "$dir/a" "$dir/k" || fail "the tournament stopped by a signal came out different"
+wait "$resumed"
 grep -q '5 played already, 7 to play' "$dir/c.log" || fail "c did not resume after 5 matches"
 diff -r "$dir/a" "$dir/c" || fail "the resumed tournament came out different"
+stop 0 --match --elf "$src/firmware/examples/saboteur/build/saboteur.elf" --record "$dir/k.jsonl"
 
 # Links in the folder are replaced, and the files they lead to left as they were.
 cp -r "$dir/a" "$dir/l"
@@ -138,6 +180,19 @@ fi
 grep -q 'holds a different tournament' "$dir/d.log" || fail "no reason given for refusing"
 diff -r "$dir/a" "$dir/b" || fail "a refused tournament changed a"
 
+# A folder may come from someone else. A replay's name becomes a link and a file to read.
+for name in 'javascript:alert(1)//' '../b/matches/0001-saboteur-explorer-s'"$first"'.jsonl'; do
+    rm -rf "$dir/x"
+    cp -r "$dir/a" "$dir/x"
+    sed -i "1s|\"replay\":\"[^\"]*\"|\"replay\":\"$name\"|" "$dir/x/results.jsonl"
+    if "$tool" --out "$dir/x" --balence > "$dir/x.log" 2>&1; then
+        fail "a replay called $name was accepted"
+    fi
+    grep -q "match 1's replay is not matches/0001-saboteur-explorer-s$first\.jsonl" "$dir/x.log" ||
+        fail "no reason given for refusing $name: $(cat "$dir/x.log")"
+    cmp "$dir/index.html" "$dir/x/index.html" || fail "$name changed the page"
+done
+
 # Another --seed draws other mazes; none draws from the time. Both are kept by the folder.
 lone() {
     out=$1
@@ -171,6 +226,21 @@ lone r1
 grep -q '2 played already, 0 to play' "$dir/r1.log" || fail "an old folder was not recognised"
 cmp "$dir/r1-before/index.html" "$dir/r1/index.html" || fail "an old folder gave another page"
 
+# Such a number of seeds, or of matches, that the schedule would fill the memory.
+cp -r "$dir/r1" "$dir/z"
+sed -i 's/^seeds = 1$/seeds = 2000000000/' "$dir/z/tournament.txt"
+if (ulimit -v 2000000; exec "$tool" --out "$dir/z") > "$dir/z.log" 2>&1; then
+    fail "two billion seeds were accepted"
+fi
+grep -q 'more than 1000 seeds$' "$dir/z.log" || fail "two billion seeds: $(cat "$dir/z.log")"
+sha=$(sed -n 's/^entrant explorer //p' "$dir/z/tournament.txt")
+sed -i 's/^seeds = .*/seeds = 1000/' "$dir/z/tournament.txt"
+for i in $(seq 40); do echo "entrant e$i $sha"; done >> "$dir/z/tournament.txt"
+if (ulimit -v 2000000; exec "$tool" --out "$dir/z") > "$dir/z.log" 2>&1; then
+    fail "a tournament of 1.7 million matches was accepted"
+fi
+grep -q 'more than 1000000 matches$' "$dir/z.log" || fail "too many matches: $(cat "$dir/z.log")"
+
 # With and without: the same maze with the jammer switched off, both read together.
 { cat "$dir/settings.toml"; printf '[jammer]\nenabled = false\n'; } > "$dir/jammer-off.toml"
 "$tool" "$dir/two.txt" --out "$dir/r1-off" --config "$dir/jammer-off.toml" --allerretour 1 \
@@ -189,6 +259,29 @@ grep -q '^Abilities: 4 matches from 3 tournaments, and 2 read again and counted 
     fail "--balence did not read the folders together: $(grep '^Abilities' "$dir/both.log")"
 grep -q '^jammer  *4  ' "$dir/both.log" ||
     fail "--balence did not count the matches with the jammer off"
+
+# A robot that ends its own emulator is out, and the match still counts, as it does so
+# both times. With -no-reboot, QEMU ends when sdk_check restarts its chip.
+quitter=$src/firmware/tests/sdk_check/build/sdk_check.elf
+if [ -r "$quitter" ]; then
+    printf '#!/bin/sh\nexec "%s" "$@" -no-reboot\n' "$qemu" > "$dir/qemu.sh"
+    chmod +x "$dir/qemu.sh"
+    { echo "quitter $quitter"; grep '^explorer' "$dir/robots.txt"; } > "$dir/quit.txt"
+    sed 's/^maximum_rounds.*/maximum_rounds = 2000/' "$dir/settings.toml" > "$dir/long.toml"
+    "$tool" "$dir/quit.txt" --out "$dir/q" --config "$dir/long.toml" --allerretour 1 --seed 4 \
+        --no-sandbox --qemu "$dir/qemu.sh" > "$dir/q.log" 2>&1 || {
+        cat "$dir/q.log"
+        fail "the tournament with a robot that quits did not finish"
+    }
+    won='explorer won (arrived first), [0-9]* rounds; quitter is out, its emulator failed in round'
+    [ "$(grep -c "$won [0-9]* both times\$" "$dir/q.log")" -eq 2 ] || {
+        cat "$dir/q.log"
+        fail "a robot that quits took the match from the other one"
+    }
+    [ "$(wc -l < "$dir/q/results.jsonl")" -eq 2 ] || fail "q has not 2 results"
+else
+    echo "note: sdk_check is not built; no match with a robot that quits"
+fi
 
 # One match: its replay and its page, the same twice from the same seed.
 single() {

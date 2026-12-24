@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "process.h"
+#include "s2w/emu/stop.h"
 
 /* Layout of ESP-IDF's default single-app partition table. */
 #define BOOTLOADER_MAX 0x8000 /* bootloader at 0x0, partition table at 0x8000 */
@@ -63,23 +64,39 @@ static long long file_size(const char *path)
     return stat(path, &st) == 0 ? (long long)st.st_size : -1;
 }
 
-/* Runs `python -m esptool --chip esp32c3 ARGS...`; `args` ends with NULL. */
+/*
+ * What `python -m esptool` does, except that -m makes Python look for modules
+ * in the current folder first: an esptool.py that came with someone's firmware
+ * would run in place of the real one. (Python's own option for this, -P, needs
+ * 3.11; -I would also hide an esptool installed with `pip install --user`.)
+ */
+static const char esptool_main[] =
+    "import sys; sys.path[:] = [p for p in sys.path if p]; "
+    "import runpy; runpy.run_module('esptool', run_name='__main__', alter_sys=True)";
+
+/* Runs `esptool --chip esp32c3 ARGS...`; `args` ends with NULL. */
 static int esptool(const S2wImageInputs *in, const char *const *args, char *error,
                    size_t error_size)
 {
     std::vector<const char *> argv;
     char output[4096];
+    int rc;
 
     argv.push_back(in->python);
-    argv.push_back("-m");
-    argv.push_back("esptool");
+    argv.push_back("-c");
+    argv.push_back(esptool_main);
     argv.push_back("--chip");
     argv.push_back("esp32c3");
     for (int i = 0; args[i] != NULL; i++) {
         argv.push_back(args[i]);
     }
     argv.push_back(NULL);
-    if (s2w_run_command(argv.data(), output, sizeof output) != 0) {
+    rc = s2w_run_command(argv.data(), output, sizeof output);
+    if (s2w_stop_asked()) { /* Ctrl-C ends esptool too, with a long complaint */
+        report(error, error_size, "stopped");
+        return -1;
+    }
+    if (rc != 0) {
         report(error, error_size, "esptool failed:\n%s", output);
         return -1;
     }

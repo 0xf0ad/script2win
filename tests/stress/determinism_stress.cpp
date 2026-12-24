@@ -20,6 +20,7 @@
 
 #include "s2w/emu/emulator.h"
 #include "s2w/emu/flash_image.h"
+#include "s2w/emu/stop.h"
 
 #define BUDGET 100000
 #define WORKLOAD_ROUND 30 /* comfortably after boot for the probe firmware */
@@ -105,7 +106,7 @@ static void *worker(void *arg)
         pthread_mutex_lock(&lock);
         run = next_run++;
         pthread_mutex_unlock(&lock);
-        if (run >= total_runs) {
+        if (run >= total_runs || s2w_stop_asked()) {
             break;
         }
         if (!run_once(mine.data())) {
@@ -161,6 +162,7 @@ int main(int argc, char **argv)
     in.bootloader = S2W_PROBE_BUILD "/bootloader/bootloader.bin";
     in.partition_table = S2W_PROBE_BUILD "/partition_table/partition-table.bin";
     in.python = S2W_DEFAULT_ESPTOOL_PYTHON;
+    s2w_stop_catch(); /* a stress run stopped by Ctrl-C must not fill /tmp */
     if (s2w_build_flash_image(&in, flash, error, sizeof error) != 0) {
         fprintf(stderr, "determinism_stress: %s\n", error);
         return 2;
@@ -173,7 +175,7 @@ int main(int argc, char **argv)
     }
 
     /* Per workload: one reference run, then `total_runs` compared with it. */
-    for (int w = 0; workloads[w] != NULL; w++) {
+    for (int w = 0; workloads[w] != NULL && !s2w_stop_asked(); w++) {
         int started;
 
         workload = workloads[w];
@@ -211,5 +213,6 @@ int main(int argc, char **argv)
         }
     }
     unlink(flash);
+    s2w_stop_release();
     return status;
 }

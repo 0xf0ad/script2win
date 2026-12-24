@@ -1,0 +1,434 @@
+diff --git a/hw/block/m25p80.c b/hw/block/m25p80.c
+index 46dbe7c..a81631d 100644
+--- a/hw/block/m25p80.c
++++ b/hw/block/m25p80.c
+@@ -30,6 +30,7 @@
+ #include "hw/qdev-properties-system.h"
+ #include "hw/ssi/ssi.h"
+ #include "migration/vmstate.h"
++#include "qemu/bitmap.h"
+ #include "qemu/bitops.h"
+ #include "qemu/log.h"
+ #include "qemu/module.h"
+@@ -479,6 +480,12 @@ typedef enum {
+ 
+ #define M25P80_INTERNAL_DATA_BUFFER_SZ 16
+ 
++/* What Flash.blank keeps track of: the smallest area that can be erased. */
++#define FLASH_BLOCK (4 * KiB)
++
++/* How many writes to the backing file may wait at a time. */
++#define FLASH_MAX_QUEUED_WRITES 64
++
+ struct Flash {
+     SSIPeripheral parent_obj;
+ 
+@@ -524,6 +531,8 @@ struct Flash {
+     uint8_t ear;
+ 
+     int64_t dirty_page;
++    unsigned long *blank;   /* one bit per FLASH_BLOCK: known to be erased */
++    unsigned queued_writes; /* writes queued since the last blk_drain() */
+ 
+     const FlashPartInfo *pi;
+ 
+@@ -571,6 +580,18 @@ static void blk_sync_complete(void *opaque, int ret)
+      */
+ }
+ 
++/*
++ * Called after queuing a write. Each one holds memory until it is done, so a
++ * guest that writes faster than the host has to wait now and then.
++ */
++static void flash_limit_queue(Flash *s)
++{
++    if (++s->queued_writes >= FLASH_MAX_QUEUED_WRITES) {
++        blk_drain(s->blk);
++        s->queued_writes = 0;
++    }
++}
++
+ static void flash_sync_page(Flash *s, int page)
+ {
+     QEMUIOVector *iov;
+@@ -585,6 +606,7 @@ static void flash_sync_page(Flash *s, int page)
+                    s->pi->page_size);
+     blk_aio_pwritev(s->blk, page * s->pi->page_size, iov, 0,
+                     blk_sync_complete, iov);
++    flash_limit_queue(s);
+ }
+ 
+ static inline void flash_sync_area(Flash *s, int64_t off, int64_t len)
+@@ -600,12 +622,14 @@ static inline void flash_sync_area(Flash *s, int64_t off, int64_t len)
+     qemu_iovec_init(iov, 1);
+     qemu_iovec_add(iov, s->storage + off, len);
+     blk_aio_pwritev(s->blk, off, iov, 0, blk_sync_complete, iov);
++    flash_limit_queue(s);
+ }
+ 
+ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
+ {
+     uint32_t len;
+     uint8_t capa_to_assert = 0;
++    unsigned long i, last;
+ 
+     switch (cmd) {
+     case ERASE_4K:
+@@ -650,8 +674,22 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
+         qemu_log_mask(LOG_GUEST_ERROR, "M25P80: erase with write protect!\n");
+         return;
+     }
+-    memset(s->storage + offset, 0xff, len);
+-    flash_sync_area(s, offset, len);
++
++    /*
++     * Any address inside a block erases that block, as on a real chip. Blocks
++     * that are blank already cost nothing; otherwise the host would fill and
++     * write the whole chip for a guest instruction or two.
++     */
++    i = offset / len * len / FLASH_BLOCK;
++    last = i + len / FLASH_BLOCK;
++    while ((i = find_next_zero_bit(s->blank, last, i)) < last) {
++        unsigned long end = find_next_bit(s->blank, last, i);
++
++        memset(s->storage + i * FLASH_BLOCK, 0xff, (end - i) * FLASH_BLOCK);
++        flash_sync_area(s, i * FLASH_BLOCK, (end - i) * FLASH_BLOCK);
++        bitmap_set(s->blank, i, end - i);
++        i = end;
++    }
+ }
+ 
+ static inline void flash_sync_dirty(Flash *s, int64_t newpage)
+@@ -706,6 +744,7 @@ void flash_write8(Flash *s, uint32_t addr, uint8_t data)
+     } else {
+         s->storage[s->cur_addr] &= data;
+     }
++    clear_bit(s->cur_addr / FLASH_BLOCK, s->blank);
+ 
+     flash_sync_dirty(s, page);
+     s->dirty_page = page;
+@@ -1681,6 +1720,7 @@ static void m25p80_realize(SSIPeripheral *ss, Error **errp)
+ 
+     s->size = s->pi->sector_size * s->pi->n_sectors;
+     s->dirty_page = -1;
++    s->blank = bitmap_new(DIV_ROUND_UP(s->size, FLASH_BLOCK));
+ 
+     if (s->blk) {
+         uint64_t perm = BLK_PERM_CONSISTENT_READ |
+diff --git a/hw/misc/esp32c3_xts_aes.c b/hw/misc/esp32c3_xts_aes.c
+index 41c4467..769ec49 100644
+--- a/hw/misc/esp32c3_xts_aes.c
++++ b/hw/misc/esp32c3_xts_aes.c
+@@ -127,8 +127,10 @@ static void esp32c3_xts_aes_encrypt(ESP32C3XtsAesState *s)
+ 
+     memset(input_plaintext, 0, ESP32C3_XTS_AES_DATA_UNIT_SIZE);
+ 
+-    uint32_t plaintext_offs = (s->physical_addr % (ESP32C3_XTS_AES_PLAIN_REG_CNT * 4));
+-    uint32_t pad_left = s->physical_addr % ESP32C3_XTS_AES_DATA_UNIT_SIZE;
++    /* Whole lines only: an address inside a line would reach past the ends of the buffers */
++    uint32_t line_addr = QEMU_ALIGN_DOWN(s->physical_addr, linesize);
++    uint32_t plaintext_offs = (line_addr % (ESP32C3_XTS_AES_PLAIN_REG_CNT * 4));
++    uint32_t pad_left = line_addr % ESP32C3_XTS_AES_DATA_UNIT_SIZE;
+     memcpy(input_plaintext + pad_left, ((uint8_t*)s->plaintext) + plaintext_offs, linesize);
+ 
+     for (int i = 0; i < ESP32C3_XTS_AES_DATA_UNIT_SIZE; i++) {
+diff --git a/hw/misc/esp_rsa.c b/hw/misc/esp_rsa.c
+index ac6cd4b..91ad4d9 100644
+--- a/hw/misc/esp_rsa.c
++++ b/hw/misc/esp_rsa.c
+@@ -55,6 +55,12 @@ static bool mpi_block_to_gcrypt(const uint32_t *mem_block, size_t n_bytes, uint3
+     size_t scanned;
+     const unsigned char* mem_u8 = (const unsigned char*) mem_block;
+ 
++    /* The mode register can ask for more than a memory block holds */
++    if (n_bytes > rsa_mem_blk_size) {
++        error_report("%s: operands of %zu bytes are too long", __func__, n_bytes);
++        return false;
++    }
++
+     unsigned char *temp_buffer = (unsigned char *) g_malloc(rsa_mem_blk_size);
+     if (temp_buffer == NULL) {
+         error_report("%s: No more memory in host!", __func__);
+diff --git a/hw/misc/esp_sha.c b/hw/misc/esp_sha.c
+index c9fa2e6..37be8c2 100644
+--- a/hw/misc/esp_sha.c
++++ b/hw/misc/esp_sha.c
+@@ -117,6 +117,13 @@ static void esp_sha_continue_dma(ESPShaState *s)
+     const uint32_t blocks = s->block;
+     const uint32_t buf_size = blocks * blk_len;
+ 
++    /* A machine without GDMA: the data never comes, so stay busy, as the hardware would.
++     * Going on would give a wrong digest, which is harder to notice. */
++    if (s->gdma == NULL) {
++        s->busy = true;
++        return;
++    }
++
+     /* Get the GDMA channel connected to SHA module.
+      * Specify ESP_GDMA_OUT_IDX since the data are going OUT of GDMA but IN our current component. */
+     if ( !esp_gdma_get_channel_periph(s->gdma, GDMA_SHA, ESP_GDMA_OUT_IDX, &gdma_out_idx) )
+@@ -191,8 +198,8 @@ static uint64_t esp_sha_read(void *opaque, hwaddr addr, unsigned int size)
+         r = s->mode;
+         break;
+     case A_SHA_BUSY:
+-        /* SHA driver is never busy as calculation happens synchronously */
+-        r = 0;
++        /* SHA driver is never busy as calculation happens synchronously, unless it lacks a GDMA */
++        r = s->busy ? 1 : 0;
+         break;
+     case A_SHA_DATE:
+         /* Hardcode the version control register for now */
+@@ -327,18 +334,14 @@ static void esp_sha_reset_hold(Object *obj, ResetType type)
+ 
+     s->block = 0;
+     s->int_ena = 0;
++    s->busy = false;
+     qemu_irq_lower(s->irq);
+ }
+ 
+ 
+ static void esp_sha_realize(DeviceState *dev, Error **errp)
+ {
+-    ESPShaState *s = ESP_SHA(dev);
+-
+-    /* Make sure GDMA was set of issue an error */
+-    if (s->gdma == NULL) {
+-        error_report("[SHA] GDMA controller must be set!");
+-    }
++    /* The GDMA is optional: without it, only the operations that use it never end */
+ }
+ 
+ 
+diff --git a/hw/nvram/esp_efuse.c b/hw/nvram/esp_efuse.c
+index 7ee3fd6..fbe6611 100644
+--- a/hw/nvram/esp_efuse.c
++++ b/hw/nvram/esp_efuse.c
+@@ -68,7 +68,8 @@ static inline bool esp_efuse_is_read_cmd(ESPEfuseState *s)
+  */
+ static inline bool esp_efuse_is_write_cmd(ESPEfuseState *s)
+ {
+-    return FIELD_EX32(s->efuses.conf, EFUSE_CONF, OP_CODE) == EFUSE_WRITE_OPCODE &&
++    return !s->read_only &&
++           FIELD_EX32(s->efuses.conf, EFUSE_CONF, OP_CODE) == EFUSE_WRITE_OPCODE &&
+            FIELD_EX32(s->efuses.cmd, EFUSE_CMD, PGM) != 0;
+ }
+ 
+@@ -450,6 +451,7 @@ static void esp_efuse_write(void *opaque, hwaddr addr,
+ 
+         /* For debugging purposes */
+         case A_EFUSE_DBG_ERASE_ALL:
++            if (!s->read_only)
+             {
+ #if 1
+                 info_report("[EFUSE] erasing all efuses!");
+diff --git a/hw/riscv/esp32c3.c b/hw/riscv/esp32c3.c
+index 41af348..437b6c0 100644
+--- a/hw/riscv/esp32c3.c
++++ b/hw/riscv/esp32c3.c
+@@ -415,11 +415,18 @@ static void esp32c3_machine_init(MachineState *machine)
+     object_initialize_child(OBJECT(machine), "efuse", &ms->efuse, TYPE_ESP32C3_EFUSE);
+     object_initialize_child(OBJECT(machine), "clock", &ms->clock, TYPE_ESP32C3_CLOCK);
+     object_initialize_child(OBJECT(machine), "sha", &ms->sha, TYPE_ESP32C3_SHA);
+-    object_initialize_child(OBJECT(machine), "aes", &ms->aes, TYPE_ESP32C3_AES);
+-    object_initialize_child(OBJECT(machine), "gdma", &ms->gdma, TYPE_ESP32C3_GDMA);
+-    object_initialize_child(OBJECT(machine), "rsa", &ms->rsa, TYPE_ESP32C3_RSA);
+-    object_initialize_child(OBJECT(machine), "hmac", &ms->hmac, TYPE_ESP32C3_HMAC);
+-    object_initialize_child(OBJECT(machine), "ds", &ms->ds, TYPE_ESP32C3_DS);
++    /*
++     * Lockstep matches go without the crypto accelerators and the DMA: one
++     * register write starts work without limit on the host, for one guest
++     * instruction. Only SHA stays, without DMA, as the bootloader needs it.
++     */
++    if (ms->arena_fd < 0) {
++        object_initialize_child(OBJECT(machine), "aes", &ms->aes, TYPE_ESP32C3_AES);
++        object_initialize_child(OBJECT(machine), "gdma", &ms->gdma, TYPE_ESP32C3_GDMA);
++        object_initialize_child(OBJECT(machine), "rsa", &ms->rsa, TYPE_ESP32C3_RSA);
++        object_initialize_child(OBJECT(machine), "hmac", &ms->hmac, TYPE_ESP32C3_HMAC);
++        object_initialize_child(OBJECT(machine), "ds", &ms->ds, TYPE_ESP32C3_DS);
++    }
+     object_initialize_child(OBJECT(machine), "xts_aes", &ms->xts_aes, TYPE_ESP32C3_XTS_AES);
+     object_initialize_child(OBJECT(machine), "timg0", &ms->timg[0], TYPE_ESP32C3_TIMG);
+     object_initialize_child(OBJECT(machine), "timg1", &ms->timg[1], TYPE_ESP32C3_TIMG);
+@@ -516,6 +523,11 @@ static void esp32c3_machine_init(MachineState *machine)
+ 
+     /* eFuses realization */
+     {
++        /*
++         * No burning in lockstep matches: with flash encryption on, the host
++         * would decrypt 64 KB for each change of the flash mapping.
++         */
++        ms->efuse.parent.read_only = ms->arena_fd >= 0;
+         sysbus_realize(SYS_BUS_DEVICE(&ms->efuse), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ms->efuse), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_EFUSE_BASE, mr, 0);
+@@ -576,6 +588,7 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* GDMA Realization */
++    if (ms->arena_fd < 0)
+     {
+         object_property_set_link(OBJECT(&ms->gdma), "soc_mr", OBJECT(dram), &error_abort);
+         sysbus_realize(SYS_BUS_DEVICE(&ms->gdma), &error_fatal);
+@@ -593,7 +606,9 @@ static void esp32c3_machine_init(MachineState *machine)
+ 
+     /* SHA realization */
+     {
+-        ms->sha.parent.gdma = ESP_GDMA(&ms->gdma);
++        if (ms->arena_fd < 0) {
++            ms->sha.parent.gdma = ESP_GDMA(&ms->gdma);
++        }
+         sysbus_realize(SYS_BUS_DEVICE(&ms->sha), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ms->sha), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_SHA_BASE, mr, 0);
+@@ -602,6 +617,7 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* AES realization */
++    if (ms->arena_fd < 0)
+     {
+         ms->aes.parent.gdma = ESP_GDMA(&ms->gdma);
+         sysbus_realize(SYS_BUS_DEVICE(&ms->aes), &error_fatal);
+@@ -612,6 +628,7 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* RSA realization */
++    if (ms->arena_fd < 0)
+     {
+         sysbus_realize(SYS_BUS_DEVICE(&ms->rsa), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ms->rsa), 0);
+@@ -621,6 +638,7 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* HMAC realization */
++    if (ms->arena_fd < 0)
+     {
+         ms->hmac.parent.efuse = ESP_EFUSE(&ms->efuse);
+         qdev_realize(DEVICE(&ms->hmac), &ms->periph_bus, &error_fatal);
+@@ -629,6 +647,7 @@ static void esp32c3_machine_init(MachineState *machine)
+     }
+ 
+     /* Digital Signature realization */
++    if (ms->arena_fd < 0)
+     {
+         ms->ds.parent.hmac = ESP_HMAC(&ms->hmac);
+         ms->ds.parent.aes = ESP_AES(&ms->aes);
+diff --git a/hw/ssi/esp32c3_spi.c b/hw/ssi/esp32c3_spi.c
+index e8bd33a..c83677b 100644
+--- a/hw/ssi/esp32c3_spi.c
++++ b/hw/ssi/esp32c3_spi.c
+@@ -154,6 +154,12 @@ static void esp32c3_spi_perform_transaction(ESP32C3SpiState *s, ESP32C3SpiTransa
+             xts_aes_class->read_ciphertext(s->xts_aes, t->data, &(t->tx_bytes), &(t->addr), &(t->addr_bytes));
+         }
+     }
++
++    /* The guest sets these lengths: stay within the address and the data registers */
++    t->addr_bytes = MIN(t->addr_bytes, sizeof(t->addr));
++    t->tx_bytes = MIN(t->tx_bytes, sizeof(s->data_reg));
++    t->rx_bytes = MIN(t->rx_bytes, sizeof(s->data_reg));
++
+     qemu_set_irq(s->cs_gpio[0], 0);
+     esp32c3_spi_txrx_buffer(s, &t->cmd, t->cmd_bytes, NULL, 0);
+     esp32c3_spi_txrx_buffer(s, &t->addr, t->addr_bytes, NULL, 0);
+diff --git a/hw/timer/esp_systimer.c b/hw/timer/esp_systimer.c
+index 75f9861..5c6d584 100644
+--- a/hw/timer/esp_systimer.c
++++ b/hw/timer/esp_systimer.c
+@@ -84,7 +84,8 @@ static void esp_systimer_notify(ESPSysTimerComp* comparator)
+          * As such, compensate here by triggering the next timer earlier.
+          */
+         const int64_t diff_ns = now - comparator->expire_time;
+-        const int64_t target_ns = now + TICKS_TO_NS(comparator->period);
++        /* Wait at least 1us: with a period of 0, time would stand still */
++        const int64_t target_ns = now + MAX(TICKS_TO_NS(comparator->period), 1000);
+         int64_t adjusted_target_ns = target_ns;
+ 
+         if (diff_ns < target_ns) {
+diff --git a/hw/timer/esp_timg.c b/hw/timer/esp_timg.c
+index 55067f4..e5a4d50 100644
+--- a/hw/timer/esp_timg.c
++++ b/hw/timer/esp_timg.c
+@@ -101,11 +101,13 @@ static void esp_timg_rtc_cali_update(ESPTimgState *s, uint32_t value)
+     /* Copy the new value to the register but keep RDY bit to 0 (read-only) */
+     value &= ~(R_TIMG_RTCCALICFG_RDY_MASK);
+ 
++    /* Get the clock that is being calibrated, there is none for the last selection */
++    const uint32_t clk = FIELD_EX32(value, TIMG_RTCCALICFG, CLK_SEL);
++
+     /* Check if a start (one-time or periodic) was triggered */
+-    if (value & (R_TIMG_RTCCALICFG_START_MASK | R_TIMG_RTCCALICFG_START_CYCLING_MASK)) {
++    if (clk < ARRAY_SIZE(osc_freq_arr) &&
++        (value & (R_TIMG_RTCCALICFG_START_MASK | R_TIMG_RTCCALICFG_START_CYCLING_MASK))) {
+ 
+-        /* Get the clock that is being calibrated */
+-        const uint32_t clk = FIELD_EX32(value, TIMG_RTCCALICFG, CLK_SEL);
+         const uint32_t freq = osc_freq_arr[clk];
+ 
+         /* And the counter that should be reached by this clock */
+@@ -191,6 +193,8 @@ static void esp_wdt_cb(void* opaque)
+ 
+     const int new_stage = (cur_stage + 1)  % ESP_WDT_STAGE_COUNT;
+     wdt->current_stage = new_stage;
++    /* Spend at least 1us in each stage: with stages of 0 ticks, time would stand still */
++    const int64_t shortest = wdt->counter.frequency / 1000000 + 1;
+ 
+     if (conf == ESP_WDT_OFF) {
+         /* If the current stage is disabled, the counter shall not be reset to 0!
+@@ -198,15 +202,17 @@ static void esp_wdt_cb(void* opaque)
+          * A simpler option would be to reuse wdt->stage[cur_stage], but if the application modified this
+          * register after scheduling an alarm, the result would be undefined. */
+         const int64_t elapsed = esp_virtual_counter_update(&wdt->counter);
+-        esp_virtual_counter_alarm_in_ticks(&wdt->counter, wdt->stage[new_stage] - elapsed);
++        esp_virtual_counter_alarm_in_ticks(&wdt->counter,
++                                           MAX(wdt->stage[new_stage] - elapsed, shortest));
+     } else {
+-        esp_virtual_counter_alarm_in_ticks(&wdt->counter, wdt->stage[new_stage]);
++        esp_virtual_counter_alarm_in_ticks(&wdt->counter, MAX(wdt->stage[new_stage], shortest));
+     }
+ }
+ 
+ static void esp_wdt_update_prescaler(ESPWdtState* wdt, uint32_t value)
+ {
+-    if (FIELD_EX32(value, TIMG_WDTCONFIG1, DIVCNT_RST) || value == 0) {
++    if (FIELD_EX32(value, TIMG_WDTCONFIG1, DIVCNT_RST) ||
++        FIELD_EX32(value, TIMG_WDTCONFIG1, CLK_PRESCALE) == 0) {
+         /* Avoid any divide-by-0 error in the code below */
+         wdt->prescaler = 1;
+     } else {
+@@ -424,8 +430,9 @@ static void esp_t0_config_update(ESPT0State* t0, uint32_t value)
+         esp_t0_update_counter(t0);
+     }
+ 
+-    /* Calculate the new frequency */
+-    const uint32_t new_divider = FIELD_EX32(value, TIMG_T0CONFIG, DIVIDER);
++    /* Calculate the new frequency, a divider of 0 stands for 65536 */
++    const uint32_t divider = FIELD_EX32(value, TIMG_T0CONFIG, DIVIDER);
++    const uint32_t new_divider = divider != 0 ? divider : 65536;
+     const uint64_t new_clk = FIELD_EX32(value, TIMG_T0CONFIG, USE_XTAL) ? ESP_XTAL_CLK : ESP_APB_CLK;
+     const uint64_t new_freq = new_clk / new_divider;
+     if (new_freq != t0->counter.frequency) {
+diff --git a/include/hw/misc/esp_sha.h b/include/hw/misc/esp_sha.h
+index d9f28eb..999cefa 100644
+--- a/include/hw/misc/esp_sha.h
++++ b/include/hw/misc/esp_sha.h
+@@ -108,6 +108,8 @@ typedef struct ESPShaState {
+     uint32_t block;
+     bool int_ena;
+     qemu_irq irq;
++    /* Waiting for data from a GDMA that is not there */
++    bool busy;
+ 
+     /* Public: must be set before realizing instance*/
+     ESPGdmaState *gdma;
+diff --git a/include/hw/nvram/esp_efuse.h b/include/hw/nvram/esp_efuse.h
+index 6ed0157..05d1978 100644
+--- a/include/hw/nvram/esp_efuse.h
++++ b/include/hw/nvram/esp_efuse.h
+@@ -202,6 +202,8 @@ typedef struct ESPEfuseState {
+     /* In case no block was given by the user, use the mirror as a file in RAM */
+     BlockBackend *blk;
+     void* mirror;
++    /* Set by the machine: commands that program or erase efuses do nothing */
++    bool read_only;
+ 
+     qemu_irq irq;
+     /* Use a mirror to make sure the operation value did not change between the moment
